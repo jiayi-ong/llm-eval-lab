@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # nep_eval: an offline evaluation harness for next-edit prediction
 
 `nep_eval` measures how well a language model predicts the **next version of a code file** from the file's editing history. It treats editing as a *trajectory* of code states. It runs a model over every anchor of every trajectory, scores the predictions against the observed next states, and reports pooled metrics with cluster-bootstrap confidence intervals and paired comparisons between experimental conditions.
@@ -7,18 +8,22 @@ It is a research prototype. The code favours transparent, auditable methodology 
 > **Status: iteration 1.** The full pipeline (inference with resume, scoring, analysis) is implemented for metrics 1–5. The temporal metrics 6–10 need a retention policy that hasn't been defined yet. See [Scope and limitations](#scope-and-limitations).
 
 ## Contents
-- [How it works](#how-it-works)
-- [Metrics](#metrics)
-- [Installation](#installation)
-- [Quick start](#quick-start)
-- [Running an evaluation on your own data](#running-an-evaluation-on-your-own-data)
-- [Output layout](#output-layout)
-- [Repository layout](#repository-layout)
-- [Testing](#testing)
-- [Reproducibility](#reproducibility)
-- [Scope and limitations](#scope-and-limitations)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
+- [nep\_eval: an offline evaluation harness for next-edit prediction](#nep_eval-an-offline-evaluation-harness-for-next-edit-prediction)
+  - [Contents](#contents)
+  - [How it works](#how-it-works)
+  - [Metrics](#metrics)
+  - [Installation](#installation)
+  - [Quick start](#quick-start)
+  - [Running an evaluation on your own data](#running-an-evaluation-on-your-own-data)
+  - [Output layout](#output-layout)
+  - [Repository layout](#repository-layout)
+  - [Testing](#testing)
+  - [Reproducibility](#reproducibility)
+  - [Scope and limitations](#scope-and-limitations)
+  - [Documentation](#documentation)
+  - [Contributing](#contributing)
+  - [License](#license)
+- [No license has been chosen for this repository yet.](#no-license-has-been-chosen-for-this-repository-yet)
 
 ## How it works
 
@@ -202,3 +207,5 @@ See [`CONTRIBUTION.md`](CONTRIBUTION.md) for the development workflow, and [`CLA
 ## License
 
 No license has been chosen for this repository yet.
+=======
+>>>>>>> origin/main
