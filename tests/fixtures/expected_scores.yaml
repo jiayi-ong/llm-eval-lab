@@ -1,0 +1,110 @@
+# Expected scores for the CI fixture, computed by hand.
+# Every value is derived in expected_scores_derivation.md (same directory).
+# Fractions are exact strings such as "5/6"; the test converts them with Fraction.
+# null means the column is empty (<NA>) or the pooled value is unavailable.
+
+conditions:
+  cap3:
+    examples:
+      "t1:0": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "1", work_needed: 1, work_remaining: 0, jaccard: "1", em_h1: 1, em_h2: 1, em_h2_status: ok}
+      "t1:1": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 0, n_ref_blocks: 0, match_credit: "0", work_needed: 0, work_remaining: 0, jaccard: "1", em_h1: 1, em_h2: 1, em_h2_status: ok}
+      "t1:2": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 0, match_credit: "0", work_needed: 0, work_remaining: 2, jaccard: "3/5", em_h1: 0, em_h2: 1, em_h2_status: ok}
+      "t1:3": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "5/6", work_needed: 2, work_remaining: 2, jaccard: "3/5", em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t1:4": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "0", work_needed: 2, work_remaining: 1, jaccard: "3/4", em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t1:5": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "0", work_needed: 2, work_remaining: 1, jaccard: "3/4", em_h1: 0, em_h2: null, em_h2_status: censored}
+      "t2:0": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "0", work_needed: 1, work_remaining: 2, jaccard: "3/5", em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t2:1": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 2, match_credit: "0", work_needed: 3, work_remaining: 5, jaccard: "0", em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t2:2": {generation_status: completed, parse_status: invalid, parse_reason: unterminated, n_pred_blocks: null, n_ref_blocks: 1, match_credit: null, work_needed: 1, work_remaining: null, jaccard: null, em_h1: 0, em_h2: null, em_h2_status: censored}
+      "t3:0": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "1", work_needed: 2, work_remaining: 0, jaccard: "1", em_h1: 1, em_h2: 0, em_h2_status: ok}
+      "t3:1": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 2, match_credit: "1", work_needed: 4, work_remaining: 2, jaccard: "1", em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t3:2": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "22/23", work_needed: 4, work_remaining: 1, jaccard: "1", em_h1: 0, em_h2: null, em_h2_status: censored}
+      "t4:0": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "1", work_needed: 1, work_remaining: 0, jaccard: "1", em_h1: 1, em_h2: 0, em_h2_status: ok}
+      "t4:1": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 1, n_ref_blocks: 1, match_credit: "0", work_needed: 2, work_remaining: 4, jaccard: "1/2", em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t4:2": {generation_status: failed, context_length_used: 3, fence: "````", prompt_token_count: null, parse_status: no_prediction, parse_reason: "DummyExpectedError: dummy expected error", n_pred_blocks: null, n_ref_blocks: 1, match_credit: null, work_needed: 2, work_remaining: null, jaccard: null, em_h1: 0, em_h2: 0, em_h2_status: ok}
+      "t4:3": {generation_status: completed, parse_status: invalid, parse_reason: missing_framing_newline, n_pred_blocks: null, n_ref_blocks: 1, match_credit: null, work_needed: 1, work_remaining: null, jaccard: null, em_h1: 0, em_h2: null, em_h2_status: censored}
+      "t5:0": {generation_status: skipped, parse_status: no_prediction, parse_reason: context_overflow, n_pred_blocks: null, n_ref_blocks: 1, match_credit: null, work_needed: 1, work_remaining: null, jaccard: null, em_h1: 0, em_h2: null, em_h2_status: censored}
+      "t6:0": {generation_status: completed, parse_status: valid, parse_reason: null, n_pred_blocks: 0, n_ref_blocks: 0, match_credit: "0", work_needed: 0, work_remaining: 0, jaccard: "1", em_h1: 1, em_h2: null, em_h2_status: censored}
+    # Pooled values, grouped by the metric_specs([1, 2]) key that produces them.
+    # For work_reduction the stored numerator is sum W - sum D.
+    pooled:
+      em_h1:
+        em_h1: {numerator: "5", denominator: "18", n_eligible: 18, value: "5/18"}
+      em_h1_valid_only:
+        em_h1_valid_only: {numerator: "5", denominator: "14", n_eligible: 14, value: "5/14"}
+      em_h2:
+        em_h2: {numerator: "3", denominator: "12", n_eligible: 12, value: "1/4"}
+      em_h2_valid_only:
+        em_h2_valid_only: {numerator: "3", denominator: "11", n_eligible: 11, value: "3/11"}
+      jaccard:
+        jaccard_macro: {numerator: "54/5", denominator: "14", n_eligible: 14, value: "27/35"}
+      edit:
+        edit_precision: {numerator: "799/138", denominator: "12", n_eligible: 14, value: "799/1656"}
+        edit_recall: {numerator: "799/138", denominator: "13", n_eligible: 14, value: "799/1794"}
+        edit_f1: {numerator: "799/69", denominator: "25", n_eligible: 14, value: "799/1725"}
+      fir:
+        fir: {numerator: "1", denominator: "3", n_eligible: 3, value: "1/3"}
+        no_edit_prevalence: {numerator: "3", denominator: "14", n_eligible: 14, value: "3/14"}
+      work:
+        work_reduction: {numerator: "6", denominator: "24", n_eligible: 11, value: "1/4"}
+    population_counts: {scheduled: 18, completed: 16, baseline: 0, valid: 14, invalid: 2, failed: 1, skipped: 1, missing: 0, coverage: "7/9"}
+
+  no_change:
+    pooled:
+      em_h1:
+        em_h1: {numerator: "3", denominator: "18", n_eligible: 18, value: "1/6"}
+      em_h1_valid_only:
+        em_h1_valid_only: {numerator: "3", denominator: "18", n_eligible: 18, value: "1/6"}
+      em_h2:
+        em_h2: {numerator: "1", denominator: "12", n_eligible: 12, value: "1/12"}
+      em_h2_valid_only:
+        em_h2_valid_only: {numerator: "1", denominator: "12", n_eligible: 12, value: "1/12"}
+      jaccard:
+        jaccard_macro: {numerator: "335/24", denominator: "18", n_eligible: 18, value: "335/432"}
+      edit:
+        edit_precision: {numerator: "0", denominator: "0", n_eligible: 18, value: null, reason: "no predicted edit blocks"}
+        edit_recall: {numerator: "0", denominator: "17", n_eligible: 18, value: "0"}
+        edit_f1: {numerator: "0", denominator: "17", n_eligible: 18, value: "0"}
+      fir:
+        fir: {numerator: "0", denominator: "3", n_eligible: 3, value: "0"}
+        no_edit_prevalence: {numerator: "3", denominator: "18", n_eligible: 18, value: "1/6"}
+      work:
+        work_reduction: {numerator: "0", denominator: "29", n_eligible: 15, value: "0"}
+    population_counts: {scheduled: 18, completed: 0, baseline: 18, valid: 18, invalid: 0, failed: 0, skipped: 0, missing: 0, coverage: "1"}
+
+# Pooled edit metrics over hand-picked subsets of the cap3 examples.
+edit_subsets:
+  wrong_edit_only:  # F1 = 0 with nonzero denominators
+    example_ids: ["t2:0"]
+    pooled:
+      edit_precision: {numerator: "0", denominator: "1", value: "0"}
+      edit_recall: {numerator: "0", denominator: "1", value: "0"}
+      edit_f1: {numerator: "0", denominator: "2", value: "0"}
+  without_rows_with_no_blocks:  # cap3 valid rows minus t1:1 and t6:0 (|P| = |R| = 0): F1 unchanged
+    example_ids: ["t1:0", "t1:2", "t1:3", "t1:4", "t1:5", "t2:0", "t2:1", "t3:0", "t3:1", "t3:2", "t4:0", "t4:1"]
+    pooled:
+      edit_precision: {numerator: "799/138", denominator: "12", value: "799/1656"}
+      edit_recall: {numerator: "799/138", denominator: "13", value: "799/1794"}
+      edit_f1: {numerator: "799/69", denominator: "25", value: "799/1725"}
+
+# IDs whose context_length_used equals the requested cap in both cap1 and cap3.
+exact_context_ids:
+  cap1_vs_cap3: ["t1:2", "t1:3", "t1:4", "t1:5", "t2:2", "t3:2", "t4:2", "t4:3"]
+
+# Exact comparison cap3 (arm a) vs cap1 (arm b), per metric name (derivation §7):
+# n_base: rows of the metric's base population (all 8 exact IDs, or the 5 valid in both arms);
+# n_common_eligible: the metric's own eligible rows on that base;
+# exact_filter: scheduled rows removed by the exact-context filter (18 - 8 = 10);
+# not_valid_a / not_valid_b: exact rows not valid in that arm (t2:2, t4:2, t4:3), "valid" metrics only;
+# ineligible: n_base - n_common_eligible.
+exact_comparison_populations:
+  em_h1: {n_base: 8, n_common_eligible: 8, exact_filter: 10, not_valid_a: 0, not_valid_b: 0, ineligible: 0}
+  em_h1_valid_only: {n_base: 5, n_common_eligible: 5, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 0}
+  em_h2: {n_base: 8, n_common_eligible: 4, exact_filter: 10, not_valid_a: 0, not_valid_b: 0, ineligible: 4}
+  em_h2_valid_only: {n_base: 5, n_common_eligible: 3, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 2}
+  jaccard_macro: {n_base: 5, n_common_eligible: 5, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 0}
+  edit_precision: {n_base: 5, n_common_eligible: 5, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 0}
+  edit_recall: {n_base: 5, n_common_eligible: 5, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 0}
+  edit_f1: {n_base: 5, n_common_eligible: 5, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 0}
+  fir: {n_base: 5, n_common_eligible: 1, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 4}
+  no_edit_prevalence: {n_base: 5, n_common_eligible: 5, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 0}
+  work_reduction: {n_base: 5, n_common_eligible: 4, exact_filter: 10, not_valid_a: 3, not_valid_b: 3, ineligible: 1}

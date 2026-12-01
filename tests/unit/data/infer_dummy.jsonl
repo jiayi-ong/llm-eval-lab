@@ -1,0 +1,6 @@
+{"example_id": "t1:0", "candidate_index": 0, "raw_output": "a = 1\nb = 2\n\n```"}
+{"example_id": "t1:0", "candidate_index": 1, "raise": "expected"}
+{"example_id": "t1:1", "candidate_index": 0, "raw_output": "a = 1\nb = 3\n\n```"}
+{"example_id": "t1:1", "candidate_index": 1, "raw_output": "a = 1\nb = 4\n\n```"}
+{"example_id": "t2:0", "candidate_index": 0, "raw_output": "unused\n```"}
+{"example_id": "t2:0", "candidate_index": 1, "raw_output": "unused\n```"}

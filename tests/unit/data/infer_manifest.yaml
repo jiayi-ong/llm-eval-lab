@@ -1,0 +1,3 @@
+dataset_name: infer_test
+dataset_version: '1'
+normalization: none
