@@ -73,7 +73,7 @@ You need Python 3.11 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone <repository-url>
-cd llm-eval-lab
+cd trajectory-aware-nep
 
 uv sync --extra test              # CPU: tests, scoring, analysis and the dummy backend
 uv sync --extra hf --extra test   # adds torch and transformers for the Hugging Face backend
