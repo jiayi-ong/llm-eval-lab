@@ -1,0 +1,191 @@
+"""Hugging Face causal language model backend. The only module that imports torch."""
+
+import re
+
+import torch
+import transformers
+from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
+
+from nep_eval.config import ModelConfig
+from nep_eval.generators.base import GenerationRequest, GenerationResult
+from nep_eval.generators.trim import trim_generated
+
+_DTYPES = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
+_COMMIT_HASH = re.compile(r"[0-9a-f]{40}")
+
+
+class HFCausalGenerator:
+    """Generates text with a Hugging Face causal LM on one device.
+
+    All requests in one generate() call must share max_new_tokens, stop_string
+    and decoding settings. Sampling is only allowed with a single request, so
+    that one seed fully determines the output.
+    """
+
+    def __init__(self, model: ModelConfig, device: str) -> None:
+        # A branch or tag name can move, so only a full commit hash pins the
+        # weights and tokenizer. Checked before any download.
+        for field, value in (("revision", model.revision),
+                             ("tokenizer_revision", model.tokenizer_revision)):
+            if not _COMMIT_HASH.fullmatch(value):
+                raise ValueError(f"model.{field} must be a 40-character lowercase hex commit hash, "
+                                 f"got {value!r}")
+        if model.precision not in _DTYPES:
+            raise ValueError(f"Unknown precision: {model.precision!r}")
+        if device == "cpu":
+            if model.precision != "float32":
+                raise ValueError(f"{model.precision} is not supported on cpu; use float32")
+        elif device.startswith("cuda:"):
+            if not torch.cuda.is_available():
+                raise ValueError(f"Device {device!r} requested but CUDA is not available")
+        else:
+            raise ValueError(f"Device must be 'cpu' or 'cuda:<i>', got {device!r}")
+
+        self.model_config = model
+        self.device = torch.device(device)
+        self.tokenizer_identity = f"{model.tokenizer_id}@{model.tokenizer_revision}"
+
+        self.tokenizer = AutoTokenizer.from_pretrained(
+            model.tokenizer_id, revision=model.tokenizer_revision
+        )
+        # Left padding keeps the prompt end next to the first generated token.
+        self.tokenizer.padding_side = "left"
+        self.pad_token_set_to_eos = False
+        if self.tokenizer.pad_token is None:
+            self.tokenizer.pad_token = self.tokenizer.eos_token
+            self.pad_token_set_to_eos = True
+
+        self.model = AutoModelForCausalLM.from_pretrained(
+            model.model_id, revision=model.revision, torch_dtype=_DTYPES[model.precision]
+        )
+        self.model.to(self.device)
+        self.model.eval()
+
+    def count_tokens(self, text: str) -> int:
+        """Count tokens without special tokens, matching how prompts are encoded."""
+        return len(self.tokenizer(text, add_special_tokens=False)["input_ids"])
+
+    def warm_up(self) -> None:
+        """Run one greedy 1-token generation so one-time costs are not timed."""
+        inputs = self.tokenizer(["warm-up"], return_tensors="pt", add_special_tokens=False)
+        inputs = inputs.to(self.device)
+        with torch.inference_mode():
+            self.model.generate(
+                **inputs, max_new_tokens=1, do_sample=False, pad_token_id=self.tokenizer.pad_token_id
+            )
+        self.synchronize()
+
+    def generate(self, requests: list[GenerationRequest]) -> list[GenerationResult]:
+        """Generate one completion per request, in request order."""
+        first = requests[0]
+        for r in requests:
+            assert (r.max_new_tokens, r.stop_string, r.decoding) == (
+                first.max_new_tokens, first.stop_string, first.decoding
+            ), "All requests in a batch must share generation settings"
+        decoding = first.decoding
+
+        # Built from library defaults on purpose: the checkpoint's own
+        # generation_config.json (e.g. repetition_penalty) must not change outputs.
+        config = GenerationConfig(
+            max_new_tokens=first.max_new_tokens,
+            eos_token_id=self.tokenizer.eos_token_id,
+            pad_token_id=self.tokenizer.pad_token_id,
+            stop_strings=[first.stop_string],
+        )
+        if decoding.strategy == "greedy":
+            config.do_sample = False
+        elif decoding.strategy == "sample":
+            assert len(requests) == 1, "Sampling requires batch size 1"
+            assert first.seed is not None, "Sampling requires a seed"
+            config.do_sample = True
+            config.temperature = decoding.temperature
+            config.top_k = decoding.top_k
+            config.top_p = decoding.top_p
+            torch.manual_seed(first.seed)
+        else:
+            raise ValueError(f"Unknown decoding strategy: {decoding.strategy!r}")
+
+        # add_special_tokens=False matches count_tokens().
+        inputs = self.tokenizer(
+            [r.prompt_text for r in requests],
+            return_tensors="pt", padding=True, add_special_tokens=False,
+        ).to(self.device)
+        padded_length = inputs["input_ids"].shape[1]
+        with torch.inference_mode():
+            output_ids = self.model.generate(
+                **inputs, generation_config=config, tokenizer=self.tokenizer
+            )
+
+        eos_ids = {self.tokenizer.eos_token_id}
+        results = []
+        for i, request in enumerate(requests):
+            row_ids = output_ids[i, padded_length:].tolist()
+            # The stop string may start in the prompt (see trim_generated). The
+            # explicit slice start avoids text[-0:], which would be the whole text.
+            tail_length = len(request.stop_string) - 1
+            context_tail = request.prompt_text[max(0, len(request.prompt_text) - tail_length):]
+            ids, stop_reason = trim_generated(
+                row_ids, eos_ids, request.stop_string, context_tail, request.max_new_tokens,
+                lambda token_ids: self.tokenizer.decode(token_ids, skip_special_tokens=False),
+            )
+            raw_output = self.tokenizer.decode(ids, skip_special_tokens=False)
+            results.append(GenerationResult(
+                example_id=request.example_id,
+                candidate_index=request.candidate_index,
+                raw_output=raw_output,
+                prompt_token_count=int(inputs["attention_mask"][i].sum().item()),
+                generated_token_ids=ids,
+                generated_token_count=len(ids),
+                stop_reason=stop_reason,
+                hit_max_new_tokens=stop_reason == "max_new_tokens",
+            ))
+        return results
+
+    def synchronize(self) -> None:
+        """Wait for pending CUDA work. Does nothing on cpu."""
+        if self.device.type == "cuda":
+            torch.cuda.synchronize(self.device)
+
+    def reset_peak_memory(self) -> None:
+        """Reset CUDA peak memory counters. Does nothing on cpu."""
+        if self.device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(self.device)
+
+    def peak_memory(self) -> dict[str, int]:
+        """Return peak CUDA memory in bytes, or an empty dict on cpu."""
+        if self.device.type != "cuda":
+            return {}
+        return {
+            "allocated_bytes": torch.cuda.max_memory_allocated(self.device),
+            "reserved_bytes": torch.cuda.max_memory_reserved(self.device),
+        }
+
+    def device_info(self) -> dict:
+        """Describe the model, library versions and device for the run record."""
+        m = self.model_config
+        # The commit Hugging Face actually loaded, to check against model_revision.
+        resolved = getattr(self.model.config, "_commit_hash", None)
+        info: dict = {
+            "resolved_model_commit": resolved,
+            "resolved_model_commit_reason": (
+                None if resolved is not None else "model.config._commit_hash is not available"),
+            "device": str(self.device),
+            "model_id": m.model_id,
+            "model_revision": m.revision,
+            "tokenizer_id": m.tokenizer_id,
+            "tokenizer_revision": m.tokenizer_revision,
+            "torch_version": torch.__version__,
+            "transformers_version": transformers.__version__,
+            "pad_token_set_to_eos": self.pad_token_set_to_eos,
+            # Shown for transparency only. generate() ignores it and uses an explicit config.
+            "checkpoint_generation_config_ignored": self.model.generation_config.to_dict(),
+        }
+        if self.device.type == "cuda":
+            props = torch.cuda.get_device_properties(self.device)
+            info.update(
+                cuda_version=torch.version.cuda,
+                gpu_name=props.name,
+                gpu_total_memory_bytes=props.total_memory,
+                gpu_count=torch.cuda.device_count(),
+            )
+        return info
