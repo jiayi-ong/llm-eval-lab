@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # nep_eval: an offline evaluation harness for next-edit prediction
 
 `nep_eval` measures how well a language model predicts the **next version of a code file** from the file's editing history. It treats editing as a *trajectory* of code states. It runs a model over every anchor of every trajectory, scores the predictions against the observed next states, and reports pooled metrics with cluster-bootstrap confidence intervals and paired comparisons between experimental conditions.
@@ -207,5 +206,3 @@ See [`CONTRIBUTION.md`](CONTRIBUTION.md) for the development workflow, and [`CLA
 ## License
 
 No license has been chosen for this repository yet.
-=======
->>>>>>> origin/main
