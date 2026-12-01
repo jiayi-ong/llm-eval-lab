@@ -162,11 +162,15 @@ src/nep_eval/          # reusable, tested logic
   inference/           # run directory, work accounting, workers, orchestration
   scoring/             # status resolution, per-example rows, output tables
   analysis/            # loading and checks, bootstrap, scores, comparisons, tables, figures
+src/nep_data/          # placeholder: stable data-transformation package
 notebooks/             # one notebook per stage (orchestration only)
 configs/               # example configs for real runs; ci/ configs for the fixture
 tests/                 # unit/, integration/, fixtures/ with hand-derived expected scores
 docs/                  # project context, iteration 1 design spec and plans
-scripts/  data_engineering/                        # reserved for later work
+eda/                   # EDA and validation of raw coding sequences: notebooks/, findings/, results/
+data_engineering/      # preprocessing studies (notebooks/, findings/, results/), pipeline configs/ and scripts/
+data/                  # gitignored: raw/ and processed/ data, never committed
+scripts/               # reserved for later work
 ```
 
 ## Testing

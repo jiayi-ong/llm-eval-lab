@@ -38,10 +38,13 @@ The project targets Python 3.11 (`requires-python = ">=3.11,<3.12"`). Add depend
 | Location | Contents |
 |---|---|
 | `src/nep_eval/` | Reusable, tested logic: data contract, prompts, generators, inference, parsing, diffs, matching, metrics, scoring and analysis steps. |
-| `notebooks/` | Orchestration and display only, one notebook per stage. No methodology is defined here. |
+| `src/nep_data/` | Placeholder for the stable data-transformation package. Code moves here from data-engineering notebooks once its method is stable. |
+| `notebooks/` | Evaluation orchestration and display only, one notebook per stage. No methodology is defined here. |
 | `configs/` | YAML configs. `configs/<stage>/example.yaml` are commented templates; `configs/ci/` drive the fixture. |
 | `tests/` | `unit/`, `integration/` and `fixtures/`. |
-| `scripts/`, `data_engineering/` | Reserved for later work. Data-engineering code will get its own package under `src/`. |
+| `eda/` | EDA and validation of raw coding sequences: `notebooks/`, `findings/`, `results/`. See [`eda/README.md`](eda/README.md). |
+| `data_engineering/` | Preprocessing studies (`notebooks/`, `findings/`, `results/`) and the pipeline's `configs/` and `scripts/`. See [`data_engineering/README.md`](data_engineering/README.md). |
+| `scripts/` | Reserved for later work. |
 
 Inside `src/`, group files by functional area, one folder per area, as in `inference/`, `scoring/` and `analysis/`. Each file holds one focused responsibility. A helper that another module imports is public, so it has no leading underscore.
 
@@ -91,16 +94,18 @@ Record each methodological decision in the design spec or a plan document. Label
 
 - A notebook must run top to bottom from a fresh kernel, with no hidden state and no dependence on another notebook in the same session. It may only rely on files that earlier stages wrote.
 - Keep the platform-setup cell (Colab, Kaggle) separate from the experiment cells.
-- Notebooks are committed with their outputs. Before committing one, re-run it in order on the CI fixture, so the saved outputs match the code:
+- Notebooks are committed with their outputs. Before committing an evaluation notebook in `notebooks/`, re-run it in order on the CI fixture, so the saved outputs match the code:
   ```bash
   uv run --with nbclient --with ipykernel jupyter-execute --inplace notebooks/01_inference.ipynb
   ```
   Then run 02 and 03 the same way, in that order.
+- Notebooks in `eda/` and `data_engineering/` run on real data, so they can't be re-run on the fixture. Re-run them top to bottom before committing, and check that their saved outputs show aggregates only: no code text and no raw developer or user IDs.
 
 ## Data and outputs
 
 - Don't commit datasets, model weights, credentials or generated outputs. Every config's `output_root` must sit under a folder listed in `.gitignore` (`outputs/` or `out/`). `test_output_roots_are_gitignored` enforces this.
-- The only data in the repository is the small simulated fixture under `tests/`.
+- Raw and processed datasets live in `data/` (`data/raw/`, `data/processed/`), which is gitignored.
+- The only data in the repository is the small simulated fixture under `tests/`, plus small aggregate CSVs in `eda/results/` and `data_engineering/results/`. These hold counts, distributions and summary statistics only: no code text and no raw developer or user IDs.
 - Seed every source of randomness explicitly through config (`generation_seed`, `bootstrap_seed`), and keep data, generation and resampling randomness separate.
 
 ## Commit messages
