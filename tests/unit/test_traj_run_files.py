@@ -10,7 +10,7 @@ import pytest
 from nep_eval.provenance import REPO_DIR
 from nep_traj_analysis.config import load_analysis_config
 from nep_traj_analysis.run_files import (
-    RunPaths, assert_aggregate_only, check_resume_config, file_key, read_metadata,
+    RunPaths, assert_aggregate_only, check_resume_config, file_key, read_csv, read_metadata,
     resolve, run_paths, set_stage, setup_logging, write_csv, write_metadata, write_text,
 )
 
@@ -95,3 +95,14 @@ def test_setup_logging_writes_file_without_duplicate_handlers(tmp_path: Path) ->
     for handler in list(log.handlers):
         handler.close()
         log.removeHandler(handler)
+
+
+def test_read_csv_keeps_ids_as_text(tmp_path: Path) -> None:
+    """IDs that look like numbers or missing-value words survive a write and read unchanged."""
+    df = pd.DataFrame({"group_id": ["001", "NA", "None"], "snapshot_id": ["S0", "S1", "S2"],
+                       "gap_s": [1.5, float("nan"), 2.0], "note": ["", "x", "null"]})
+    write_csv(tmp_path / "t.csv", df)
+    back = read_csv(tmp_path / "t.csv")
+    assert list(back["group_id"]) == ["001", "NA", "None"]
+    assert pd.isna(back.loc[1, "gap_s"]) and back.loc[0, "gap_s"] == 1.5
+    assert pd.isna(back.loc[0, "note"]) and back.loc[2, "note"] == "null"

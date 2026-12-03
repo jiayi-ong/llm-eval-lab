@@ -1,0 +1,187 @@
+"""End-to-end tests of the trajectory-analysis stages with a fake Claude client (design 6.14).
+
+The fixture has six groups in two Parquet files:
+- g2a, g2b: 2 snapshots each (eligible);
+- g4: 4 snapshots, S3 restores S1 (eligible);
+- g1: 1 snapshot (too_few_snapshots);
+- glong: 3 snapshots, 90,000 characters in total (too_long);
+- gbad: 2 rows share an edit_completion_id with different code (validation_error, V_ID_CONFLICT).
+With coverage 1.0 and no per-stratum floor, exactly the three eligible groups are sampled.
+"""
+import dataclasses
+import importlib.util
+import json
+import logging
+import re
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from nep_eval.provenance import REPO_DIR
+from nep_eval.store import read_jsonl
+from nep_traj_analysis import prompts
+from nep_traj_analysis.config import TrajectoryAnalysisConfig, load_analysis_config
+from nep_traj_analysis.run_files import LOGGER_NAME, file_key, read_csv, read_metadata, run_paths
+from nep_traj_analysis.stages import run_annotate, run_prepare
+from traj_helpers import FakeClient, fake_trajectory_response, final, traj_rows, write_parquet
+
+EXAMPLE = REPO_DIR / "llm-trajectory-analysis" / "configs" / "example.yaml"
+SCRIPT = REPO_DIR / "llm-trajectory-analysis" / "scripts" / "run.py"
+ELIGIBLE = {"g2a", "g2b", "g4"}
+
+
+def write_fixture(data_dir: Path) -> None:
+    """Writes the six fixture groups to two Parquet files."""
+    gbad = traj_rows("gbad", ["x = 1\n", "x = 2\n"])
+    gbad[1]["edit_completion_id"] = gbad[0]["edit_completion_id"]
+    write_parquet(data_dir, "part-0.parquet",
+                  traj_rows("g2a", ["a = 1\n", "a = 2\n"]) + traj_rows("g4", ["b\n", "c\n", "d\n", "c\n"]) + gbad)
+    long_text = "y" * 30_000 + "\n"
+    write_parquet(data_dir, "part-1.parquet",
+                  traj_rows("g2b", ["def f():\n    pass\n", "def f():\n    return 1\n"]) + traj_rows("g1", ["z\n"])
+                  + traj_rows("glong", [long_text, long_text[:-2] + "\n", long_text]))
+
+
+def make_config(tmp_path: Path) -> TrajectoryAnalysisConfig:
+    """Writes a run config whose folders all live under tmp_path, and loads it."""
+    raw = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    raw.update(run_id="test_run", dataset_dir=str(tmp_path / "data"), output_root=str(tmp_path / "out"),
+               results_root=str(tmp_path / "results"))
+    raw["sampling"].update(coverage_ratio=1.0, min_per_stratum=0)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    write_fixture(tmp_path / "data")
+    return load_analysis_config(path)
+
+
+def answer(params: dict, broken_for: int | None = None) -> object:
+    """Answers a trajectory prompt with a valid response built from its header and outcome headings.
+
+    For a trajectory with `broken_for` snapshots, the answer cites S10, which does not exist.
+    """
+    text = params["messages"][0]["content"]
+    n = int(re.match(r"Number of snapshots: (\d+)", text).group(1))
+    response = fake_trajectory_response(n, re.findall(r"^### (O\d+) ", text, re.MULTILINE))
+    if n == broken_for:
+        response["transitions"][0]["evidence_refs"].append("S10")
+    return final("end_turn", json.dumps(response))
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> TrajectoryAnalysisConfig:
+    """A config and fixture data in tmp_path."""
+    return make_config(tmp_path)
+
+
+def test_prepare_outputs(cfg: TrajectoryAnalysisConfig) -> None:
+    """prepare drops the right groups, samples the eligible ones and writes their prompts."""
+    paths = run_prepare(cfg)
+    groups = read_csv(paths.raw_dir / "groups.csv")
+    assert dict(zip(groups["group_id"], groups["drop_reason"].fillna(""))) == {
+        "g2a": "", "g2b": "", "g4": "", "g1": "too_few_snapshots", "glong": "too_long", "gbad": "validation_error"}
+    assert set(groups.loc[groups["sampled"], "group_id"]) == ELIGIBLE
+    assert (paths.results_dir / "validation_summary.csv").exists()
+    assert (paths.results_dir / "columns.csv").read_bytes() == (paths.raw_dir / "columns.csv").read_bytes()
+    assert sorted(p.name for p in (paths.raw_dir / "prompts").iterdir()) == sorted(
+        f"{file_key(g)}.txt" for g in ELIGIBLE)
+    assert set(read_csv(paths.raw_dir / "snapshots.csv")["group_id"]) == ELIGIBLE
+    transitions = read_csv(paths.raw_dir / "transitions.csv")
+    assert len(transitions) == 1 + 1 + 3
+    assert bool(transitions.query("group_id == 'g4' and transition_id == 'T3'")["restores_earlier"].iloc[0])
+    meta = read_metadata(paths)
+    assert meta["stages"]["prepare"]["n_groups"] == 6 and meta["stages"]["prepare"]["n_eligible"] == 3
+    assert set(meta["versions"]["prompts"]) == {"trajectory_v1", "synthesis_v1"}
+    assert meta["dataset"]["files"][0]["name"] == "part-0.parquet"
+    with pytest.raises(FileExistsError):
+        run_prepare(cfg)
+
+
+def test_annotate_end_to_end(cfg: TrajectoryAnalysisConfig) -> None:
+    """annotate calls once per sampled group and writes the five tables and one report each."""
+    paths = run_prepare(cfg)
+    fake = FakeClient(answer)
+    run_annotate(cfg, client=fake)
+    raw = paths.raw_dir
+    assert fake.calls == 3
+    assert "_file_key" not in fake.params[0] and "thinking" not in fake.params[0]
+    sent = {p["messages"][0]["content"] for p in fake.params}
+    saved = {p.read_bytes().decode("utf-8") for p in (raw / "prompts").iterdir()}
+    assert sent == saved
+    assert set(read_csv(raw / "llm_segments.csv")["group_id"]) == ELIGIBLE
+    for name in ("contexts", "links", "annotations", "recommendations"):
+        assert (raw / f"llm_{name}.csv").exists()
+    assert len(list((raw / "reports").glob("*.md"))) == 3
+    records, _ = read_jsonl(raw / "responses.jsonl")
+    assert all(r["prompt_name"] == "trajectory_v1" and r["file_key"] == file_key(r["group_id"]) for r in records)
+    annotate = read_metadata(paths)["stages"]["annotate"]
+    assert annotate["status_counts"] == {"ok": 3} and len(annotate["sessions"]) == 1
+
+
+def test_annotate_rerun_is_noop(cfg: TrajectoryAnalysisConfig) -> None:
+    """A second annotate makes no calls and rebuilds identical tables (review focus 5)."""
+    paths = run_prepare(cfg)
+    fake = FakeClient(answer)
+    run_annotate(cfg, client=fake)
+    before = (paths.raw_dir / "llm_annotations.csv").read_bytes()
+    run_annotate(cfg, client=fake)
+    assert fake.calls == 3 and (paths.raw_dir / "llm_annotations.csv").read_bytes() == before
+    assert len(read_metadata(paths)["stages"]["annotate"]["sessions"]) == 2
+
+
+def test_annotate_refuses_changed_prompt(cfg: TrajectoryAnalysisConfig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A prompt edited after prepare is refused by name (review focus 5)."""
+    run_prepare(cfg)
+    real = prompts.load_prompt
+    monkeypatch.setattr(prompts, "load_prompt",
+                        lambda name, *a: dataclasses.replace(real(name, *a), sha256="0" * 64))
+    with pytest.raises(ValueError, match="trajectory_v1"):
+        run_annotate(cfg, client=FakeClient(answer))
+
+
+def test_annotate_refuses_changed_config(cfg: TrajectoryAnalysisConfig) -> None:
+    """A config that changes outputs (here the model) is refused on resume."""
+    run_prepare(cfg)
+    changed = dataclasses.replace(cfg, llm=dataclasses.replace(cfg.llm, model="claude-sonnet-5-5"))
+    with pytest.raises(ValueError, match="llm.model"):
+        run_annotate(changed, client=FakeClient(answer))
+
+
+def test_annotate_before_prepare_fails(cfg: TrajectoryAnalysisConfig) -> None:
+    """annotate needs prepare's outputs."""
+    with pytest.raises(FileNotFoundError, match="prepare"):
+        run_annotate(cfg, client=FakeClient(answer))
+
+
+def test_invalid_refs_recorded_not_resampled(cfg: TrajectoryAnalysisConfig) -> None:
+    """An answer citing a missing snapshot is invalid_output with its reason, and is not called again."""
+    paths = run_prepare(cfg)
+    fake = FakeClient(lambda p: answer(p, broken_for=4))
+    run_annotate(cfg, client=fake)
+    run_annotate(cfg, client=fake)
+    records, _ = read_jsonl(paths.raw_dir / "responses.jsonl")
+    g4 = [r for r in records if r["group_id"] == "g4"]
+    assert fake.calls == 3 and len(g4) == 1
+    assert g4[0]["status"] == "invalid_output" and "S10" in g4[0]["error_message"]
+    assert "g4" not in set(read_csv(paths.raw_dir / "llm_segments.csv")["group_id"])
+    report = (paths.raw_dir / "reports" / f"{file_key('g4')}.md").read_text(encoding="utf-8")
+    assert "unknown: no valid LLM response (status invalid_output)" in report
+
+
+def test_cli_prepare(tmp_path: Path) -> None:
+    """The script runs a stage from a config path and writes the run log."""
+    make_config(tmp_path)
+    spec = importlib.util.spec_from_file_location("traj_run_script", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    try:
+        assert module.main(["--config", str(tmp_path / "config.yaml"), "--stage", "prepare"]) == 0
+    finally:
+        log = logging.getLogger(LOGGER_NAME)
+        for handler in list(log.handlers):
+            handler.close()
+            log.removeHandler(handler)
+    paths = run_paths(load_analysis_config(tmp_path / "config.yaml"))
+    assert "validate:" in (paths.raw_dir / "run.log").read_text(encoding="utf-8")
+    assert isinstance(pd.read_csv(paths.raw_dir / "groups.csv"), pd.DataFrame)

@@ -78,6 +78,17 @@ def write_csv(path: Path, df: pd.DataFrame) -> None:
     df.to_csv(path, index=False, encoding="utf-8", lineterminator="\n")
 
 
+def read_csv(path: Path) -> pd.DataFrame:
+    """Reads a table written by write_csv, keeping ID columns as text.
+
+    Only empty cells count as missing, so IDs such as "001", "NA" or "None"
+    are read back exactly as written.
+    """
+    header = pd.read_csv(path, nrows=0, encoding="utf-8").columns
+    id_columns = {c: str for c in header if c.endswith("_id") or c in ("file_key", "target_ref", "evidence_refs")}
+    return pd.read_csv(path, encoding="utf-8", dtype=id_columns, keep_default_na=False, na_values=[""])
+
+
 def build_metadata(config: TrajectoryAnalysisConfig, dataset: dict, versions: dict) -> dict:
     """Builds the run metadata written at the end of the prepare stage.
 
