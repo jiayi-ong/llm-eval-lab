@@ -116,6 +116,8 @@ def test_annotate_end_to_end(cfg: TrajectoryAnalysisConfig) -> None:
     raw = paths.raw_dir
     assert fake.calls == 3
     assert "_file_key" not in fake.params[0] and "thinking" not in fake.params[0]
+    # The trajectory schema is too large for the API grammar, so it travels in the system prompt.
+    assert all("format" not in p["output_config"] and "<output_schema>" in p["system"] for p in fake.params)
     sent = {p["messages"][0]["content"] for p in fake.params}
     saved = {p.read_bytes().decode("utf-8") for p in (raw / "prompts").iterdir()}
     assert sent == saved
@@ -210,6 +212,8 @@ def test_synthesize_end_to_end(cfg: TrajectoryAnalysisConfig) -> None:
     run_annotate(cfg, client=fake)
     run_synthesize(cfg, client=fake)
     assert fake.calls == 4
+    assert fake.params[-1]["output_config"]["format"]["type"] == "json_schema"   # the synthesis schema compiles
+    assert "<output_schema>" not in fake.params[-1]["system"]
     sent = fake.params[-1]["messages"][0]["content"]
     assert "### formatting_rules" in sent and "def f()" not in sent and "user-secret" not in sent
     results = load_run_results(paths.results_dir)

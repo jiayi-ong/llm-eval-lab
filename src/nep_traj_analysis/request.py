@@ -8,6 +8,10 @@ Deliberate choices:
 - No server-side refusal `fallbacks`: they would silently relabel some
   trajectories with a different model and confound the label set.
 - Streaming, because max_tokens is large; get_final_message() returns the whole answer.
+- Every answer is checked locally against its prompt's full schema. The API
+  can enforce a schema itself (output_config.format), but only when the
+  schema compiles to a small enough grammar; trajectory_v1's does not (see
+  build_params). The local check makes "ok" mean the same thing either way.
 """
 import json
 import time
@@ -15,6 +19,7 @@ from datetime import datetime, timezone
 
 import anthropic
 import httpx2  # anthropic's HTTP transport; its errors can escape the SDK mid-stream
+import jsonschema
 
 from nep_traj_analysis.config import LlmConfig, Prices
 from nep_traj_analysis.prompts import PromptSpec
@@ -32,24 +37,51 @@ USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", 
 _RETRYABLE_STATUS = frozenset({408, 409, 429})
 
 
-def build_params(spec: PromptSpec, user_text: str, llm: LlmConfig) -> dict:
+def build_params(spec: PromptSpec, user_text: str, llm: LlmConfig, *, api_schema: bool) -> dict:
     """Builds the request parameters for one call.
+
+    With api_schema=True the API enforces the schema while the model writes
+    (output_config.format). The API refuses a schema whose compiled grammar
+    is too large, with a 400 "The compiled grammar is too large". Real-API
+    probes on 2026-12-02 showed trajectory_v1's schema is too large even with
+    every pattern and enum removed, while synthesis_v1's compiles. With
+    api_schema=False no format is sent; the schema is appended to the system
+    prompt inside <output_schema> tags, and call_model checks the answer.
 
     Args:
         spec: The loaded prompt.
         user_text: The rendered user message.
         llm: The model settings.
+        api_schema: Whether the API enforces the schema.
 
     Returns:
         Exactly model, max_tokens, system, messages and output_config.
     """
+    output_config: dict = {"effort": llm.effort}
+    system = spec.system
+    if api_schema:
+        output_config["format"] = {"type": "json_schema", "schema": spec.schema}
+    else:
+        schema_text = json.dumps(spec.schema, indent=2, ensure_ascii=False)
+        system = f"{spec.system}\n\n<output_schema>\n{schema_text}\n</output_schema>\n"
     return {
         "model": llm.model,
         "max_tokens": llm.max_tokens,
-        "system": spec.system,
+        "system": system,
         "messages": [{"role": "user", "content": user_text}],
-        "output_config": {"effort": llm.effort, "format": {"type": "json_schema", "schema": spec.schema}},
+        "output_config": output_config,
     }
+
+
+def schema_errors(answer: dict, schema: dict) -> list[str]:
+    """Lists every place where an answer breaks the schema, as "path: problem", sorted by path.
+
+    Enum values are compared exactly, so a label that differs only in
+    capitalization is an error, not silently accepted.
+    """
+    errors = jsonschema.Draft202012Validator(schema).iter_errors(answer)
+    found = [("/".join(str(part) for part in error.absolute_path) or "(top level)", error.message) for error in errors]
+    return [f"{path}: {message}" for path, message in sorted(found)]
 
 
 class MissingCredentialsError(RuntimeError):
@@ -114,18 +146,20 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def call_model(client: object, params: dict, prices: Prices) -> dict:
+def call_model(client: object, params: dict, prices: Prices, schema: dict) -> dict:
     """Makes one streamed call and returns its record.
 
     Status rules: refusal and max_tokens follow the stop reason; end_turn is
-    ok when the text parses as a JSON object and invalid_output otherwise;
-    any other stop reason is invalid_output; a retryable API error is
-    api_error. Reference checks happen later, in the annotate stage.
+    ok when the text parses as a JSON object that matches the schema, and
+    invalid_output otherwise; any other stop reason is invalid_output; a
+    retryable API error is api_error. Reference checks happen later, in the
+    annotate stage.
 
     Args:
         client: An anthropic.Anthropic client, or a test fake with the same messages.stream.
         params: Parameters from build_params.
         prices: Prices per million tokens.
+        schema: The prompt's JSON schema; every ok answer matches it.
 
     Returns:
         A record with exactly RECORD_KEYS.
@@ -165,10 +199,13 @@ def call_model(client: object, params: dict, prices: Prices) -> dict:
             except json.JSONDecodeError as exc:
                 record.update(status="invalid_output", error_message=f"JSON does not parse: {exc}")
             else:
-                if isinstance(parsed, dict):
-                    record.update(status="ok", parsed=parsed)
-                else:
+                if not isinstance(parsed, dict):
                     record.update(status="invalid_output", error_message="top-level JSON is not an object")
+                elif errors := schema_errors(parsed, schema):
+                    record.update(status="invalid_output",
+                                  error_message="answer does not match the schema: " + "; ".join(errors))
+                else:
+                    record.update(status="ok", parsed=parsed)
         else:
             record.update(status="invalid_output", error_message=f"unexpected stop_reason {message.stop_reason}")
     record["finished_utc"] = _now()

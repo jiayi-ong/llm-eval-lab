@@ -211,12 +211,15 @@ def run_annotate(config: TrajectoryAnalysisConfig, client: object = None) -> Non
         prompt_path = paths.raw_dir / "prompts" / f"{group['file_key']}.txt"
         # Read as bytes: read_text would turn CRLF inside the code into LF.
         user_text = prompt_path.read_bytes().decode("utf-8")
-        params = {**request.build_params(spec, user_text, config.llm), "_file_key": group["file_key"]}
+        # The trajectory schema compiles to a grammar larger than the API allows, so the API
+        # cannot enforce it; it goes in the system prompt and call_model checks each answer.
+        params = {**request.build_params(spec, user_text, config.llm, api_schema=False),
+                  "_file_key": group["file_key"]}
         items.append(WorkItem(group["group_id"], params))
 
     def call_fn(work: WorkItem) -> dict:
         params = {k: v for k, v in work.params.items() if k != "_file_key"}
-        record = request.call_model(client, params, config.llm.prices_usd_per_mtok)
+        record = request.call_model(client, params, config.llm.prices_usd_per_mtok, spec.schema)
         record.update(prompt_name=spec.name, prompt_sha=spec.sha256)
         if record["status"] == "ok":
             try:
@@ -341,8 +344,8 @@ def run_synthesize(config: TrajectoryAnalysisConfig, client: object = None) -> N
         if client is None:
             client = request.make_client(config.llm)
         log.info(f"synthesis: calling {config.llm.model} with {len(user_text):,} characters")
-        params = request.build_params(spec, user_text, config.llm)
-        record = request.call_model(client, params, config.llm.prices_usd_per_mtok)
+        params = request.build_params(spec, user_text, config.llm, api_schema=True)   # this schema compiles
+        record = request.call_model(client, params, config.llm.prices_usd_per_mtok, spec.schema)
         missing = [field for field, _ in SYNTHESIS_FIELDS if record["status"] == "ok" and field not in record["parsed"]]
         if missing:
             record.update(status="invalid_output", error_message=f"missing fields: {', '.join(missing)}")

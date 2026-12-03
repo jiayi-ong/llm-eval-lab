@@ -1,6 +1,6 @@
 # Task
 
-You analyze one recorded coding trajectory: a sequence of full-file snapshots, apparently of one file, captured while a developer worked with an AI code-completion tool. Return one JSON object that follows the provided schema.
+You analyze one recorded coding trajectory: a sequence of full-file snapshots, apparently of one file, captured while a developer worked with an AI code-completion tool. Your whole answer is one JSON object that follows the JSON Schema given at the end of this prompt, inside `<output_schema>` tags. Write nothing before or after the object, and do not put it in a code fence.
 
 # What you receive
 

@@ -20,7 +20,7 @@ This area runs the trajectory analysis of [`docs/llm-assisted-trajectory-analysi
 uv sync --extra test --extra llm
 ```
 
-The `llm` extra installs the `anthropic` SDK and `python-dotenv`. Only `annotate` and `synthesize` call the API; `prepare` needs no credentials.
+The `llm` extra installs the `anthropic` SDK, `python-dotenv` and `jsonschema`. Only `annotate` and `synthesize` call the API; `prepare` needs no credentials.
 
 **Credentials.** Put your API key in a `.env` file at the repository root (not in this folder):
 
@@ -66,7 +66,9 @@ Running `prepare` alone with `coverage_ratio: 1.0` gives the deterministic table
 
 ## Prompt versions
 
-Prompts live in `src/nep_traj_analysis/prompts/<name>/`. **Never edit a released prompt folder.** To change a prompt, copy the folder to a new name, such as `trajectory_v2`, edit the copy, and point a new run's config at it. Each run records the hash of each prompt, and `annotate` and `synthesize` refuse to continue if a prompt changed after `prepare`.
+Prompts live in `src/nep_traj_analysis/prompts/<name>/`. Every answer is checked locally against its prompt's `schema.json`, including patterns and enums. An answer that breaks the schema is recorded as `invalid_output`, with the failing fields. The API can enforce a schema only if it compiles to a small enough grammar. `trajectory_v1`'s schema is too large, so it is appended to the system prompt instead. `synthesis_v1`'s compiles, so the API enforces it as well.
+
+**Never edit a released prompt folder.** To change a prompt, copy the folder to a new name, such as `trajectory_v2`, edit the copy, and point a new run's config at it. Each run records the hash of each prompt, and `annotate` and `synthesize` refuse to continue if a prompt changed after `prepare`.
 
 ## What may be committed
 
