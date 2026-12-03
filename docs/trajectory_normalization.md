@@ -10,7 +10,7 @@ The motivating principle is to standardize evaluation units along relevant dimen
 
 Normalization here concerns the construction and comparison of evaluation units and horizons. Merely scaling numerical features to a common range is a separate operation and does not resolve incompatible histories or unequal future exposure.
 
-This document consolidates the Trajectory Cleaning Research discussion and the principles in [llm-assisted-trajectory-analysis.md](https://chatgpt.com/library?file_id=libfile_481667bc9118819196c62a2b8d9f1c25&account_id=personal). It is a reusable analytical reference containing general guidelines and research directions. Empirical findings belong in separately versioned analysis reports. Methods, thresholds, sampling policies, and operational schemas remain research decisions. The companion [behavioral_segmentation.md](behavioral_segmentation.md) develops boundary inference and behavioral grouping; the essential shared concepts are defined here independently.
+This document consolidates the Trajectory Cleaning Research discussion and the principles in **llm-assisted-trajectory-analysis.md**. It is a reusable analytical reference containing general guidelines and research directions. Empirical findings belong in separately versioned analysis reports. Methods, thresholds, sampling policies, and operational schemas remain research decisions. The companion **behavioral_segmentation.md** develops boundary inference and behavioral grouping; the essential shared concepts are defined here independently.
 
 ## 1. Concepts and the normalized datapoint
 
@@ -40,10 +40,9 @@ Heterogeneity does not make an average mathematically invalid. A useful populati
 
 For a score Y and behavioral grouping Z, the decomposition
 
-$$
-\operatorname{Var}(Y)=\mathbb{E}[\operatorname{Var}(Y\mid Z)]
-+\operatorname{Var}(\mathbb{E}[Y\mid Z])
-$$
+```math
+\mathrm{Var}(Y) = \mathbb{E}[\mathrm{Var}(Y \mid Z)] + \mathrm{Var}(\mathbb{E}[Y \mid Z])
+```
 
 distinguishes variation within groups from variation between their means. It motivates examining conditional results, not forcing every trajectory into the same distribution. Some within-group variation is substantive and should remain.
 
@@ -114,10 +113,10 @@ Within a comparison, predictions, references, and baselines need the same declar
 
 Conceptually, with a declared distance d and snapshots S_i,
 
-\[
+$$
 W_{a:b}=\sum_{i=a+1}^{b}d(S_{i-1},S_i),\qquad
 D_{a:b}=d(S_a,S_b).
-\]
+$$
 
 For A → B → A, cumulative work is positive while net displacement is zero. Neither quantity establishes usefulness or correctness. Calling cumulative work "progress" would introduce an unwarranted interpretation.
 
