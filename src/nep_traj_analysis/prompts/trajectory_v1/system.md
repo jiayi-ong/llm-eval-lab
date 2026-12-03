@@ -41,13 +41,13 @@ Rules:
 - Do not assume that the last snapshot, or any outcome variant, is correct.
 - When the evidence is thin, say so through the confidence level and the uncertainties list instead of guessing.
 - In text fields, describe code in words. Quote at most a short identifier; never copy whole lines of code.
-- Every field is required. Use an empty string or an empty list when nothing applies.
+- Every field is required in every entry, even when it does not apply: write `""` or `[]`, never leave the field out.
 
 # Output sections
 
 - `contexts`: the areas or concerns of the file that the work touches.
 - `phases`: consecutive stretches of snapshots with one intent, each inside one context. Together they should cover the trajectory in order.
-- `transitions`: exactly one entry per transition, `T1` to the last one, in order. Give the explanation first, then the tags, the boundary label and the confidence.
+- `transitions`: exactly one entry per transition, `T1` to the last one, in order. Give the explanation first, then the tags, the boundary label and the confidence. Every entry also has `alternative_explanation`, `formatting_note` and `formatting_aspects`, written as `""` or `[]` when they do not apply.
 - `links`: relations between non-adjacent snapshots.
 - `group_behavior`: the overall pattern of the trajectory, or of one phase or context.
 - `outcome_alignment`: exactly one entry per outcome variant.
@@ -105,7 +105,7 @@ Confidence describes the evidence, not a probability:
 
 For the three choices below, first describe what you see in your own words, then pick the closest starter label. These labels are provisional starting points that will be revised from your descriptions. Choose `other` whenever no label fits well, instead of forcing one.
 
-**Formatting aspects.** Write `formatting_note` first, then list `formatting_aspects`. Fill both for every transition that contains any formatting change, also when it contains other changes. Leave both empty when there is no formatting change.
+**Formatting aspects.** Write `formatting_note` first, then list `formatting_aspects`. Fill both for every transition that contains any formatting change, also when it contains other changes. When there is no formatting change, still include both, as `"formatting_note": ""` and `"formatting_aspects": []`.
 - `indentation`: leading whitespace of lines changed.
 - `trailing_whitespace`: whitespace at line ends changed.
 - `line_endings`: line-ending characters changed.
