@@ -1,8 +1,11 @@
 """Shared builders for the trajectory-analysis tests: DECODE rows and Parquet files."""
 from pathlib import Path
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
+
+from nep_traj_analysis.decode import add_parsed_columns, order_rows
 
 START = 1_700_000_000  # 2023-11-14T22:13:20Z; tests check this never reaches a prompt
 
@@ -55,3 +58,12 @@ def write_parquet(directory: Path, name: str, rows: list[dict]) -> Path:
     path = directory / name
     pq.write_table(pa.Table.from_pylist(rows), path)
     return path
+
+
+def ordered_frame(rows: list[dict]) -> pd.DataFrame:
+    """Runs rows through the prepare steps up to ordering: locators, parsed columns, order."""
+    df = pd.DataFrame(rows)
+    df["source_file"] = "a.parquet"
+    df["source_row"] = range(len(df))
+    df, _ = add_parsed_columns(df)
+    return order_rows(df, pd.Series(True, index=df.index))
