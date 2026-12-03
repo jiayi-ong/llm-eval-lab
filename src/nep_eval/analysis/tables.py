@@ -4,12 +4,52 @@ import pandas as pd
 
 from nep_eval.analysis.specs import MetricSpec, population_counts
 from nep_eval.metrics.common import require_non_null
+from nep_eval.metrics.edit_f1 import pooled_edit
+from nep_eval.metrics.stable_f1 import pooled_stable
 
 PERFORMANCE_COLUMNS = [
     "condition_id", "n_batches", "median_batch_latency_s", "generated_tokens_per_s",
     "examples_per_s", "max_gpu_peak_allocated_bytes", "max_gpu_peak_reserved_bytes",
     "status", "reason",
 ]
+
+
+def stability_diagnostics(conditions: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Reports the metric-6 population and both edit scores on the same k=2 rows.
+
+    This makes the temporal score's denominator visible. The immediate edit F1
+    is recomputed on the stable-eligible population solely for a fair
+    descriptive comparison; it is not a second model evaluation.
+    """
+    rows: list[dict] = []
+    for condition_id, examples in conditions.items():
+        statuses = examples["stable_h2_status"]
+        eligible = examples[statuses == "ok"]
+        immediate = pooled_edit(eligible)["edit_f1"]
+        stable = pooled_stable(examples)["stable_f1_h2"]
+        require_non_null(eligible, ["n_ref_blocks", "n_ref_stable_h2", "n_pred_blocks",
+                                    "match_credit_stable_h2"], "stability_diagnostics")
+        reference_blocks = int(eligible["n_ref_blocks"].sum())
+        stable_blocks = int(eligible["n_ref_stable_h2"].sum())
+        rows.append({
+            "condition_id": condition_id,
+            "scheduled": len(examples),
+            "valid": int(examples["is_valid"].sum()),
+            "observed_h2": int((statuses != "censored").sum()),
+            "censored_h2": int((statuses == "censored").sum()),
+            "no_prediction_h2": int((statuses == "no_prediction").sum()),
+            "eligible_h2": len(eligible),
+            "immediate_reference_blocks": reference_blocks,
+            "stable_reference_blocks": stable_blocks,
+            "retention_share": stable_blocks / reference_blocks if reference_blocks else None,
+            "predicted_blocks": int(eligible["n_pred_blocks"].sum()),
+            "stable_match_credit": float(eligible["match_credit_stable_h2"].sum()),
+            "immediate_edit_f1_same_population": immediate.value,
+            "stable_f1_h2": stable.value,
+            "stable_f1_numerator": stable.numerator,
+            "stable_f1_denominator": stable.denominator,
+        })
+    return pd.DataFrame(rows)
 
 
 def breakdown(

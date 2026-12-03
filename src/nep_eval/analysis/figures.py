@@ -39,3 +39,35 @@ def batch_latencies(examples: pd.DataFrame) -> np.ndarray:
             & examples["batch_latency_s"].notna().to_numpy(dtype=bool))
     batches = examples[keep].drop_duplicates(["segment_id", "worker_id", "batch_id"])
     return batches["batch_latency_s"].to_numpy(dtype=float)
+
+
+def write_stability_figure(
+    diagnostics: pd.DataFrame, path: Path, source_label: str = "Evaluation run"
+) -> None:
+    """Plots immediate and stable edit F1 on each condition's same k=2 population."""
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(8, max(3, 1.2 * len(diagnostics) + 1)))
+    ax = fig.subplots()
+    names = diagnostics["condition_id"].astype(str).tolist()
+    positions = np.arange(len(names))
+    immediate = diagnostics["immediate_edit_f1_same_population"].fillna(0).to_numpy(dtype=float)
+    stable = diagnostics["stable_f1_h2"].fillna(0).to_numpy(dtype=float)
+    ax.barh(positions - 0.18, immediate, height=0.32, label="Immediate edit F1", color="#93a9bd")
+    ax.barh(positions + 0.18, stable, height=0.32, label="Stable edit F1 (k=2)", color="#246c9a")
+    ax.set_yticks(positions, names)
+    ax.set_xlim(0, 1)
+    ax.set_xlabel("Pooled micro-F1 on the same observed, valid anchors")
+    ax.set_title(f"Metric 6: next edits that persist  |  {source_label}")
+    ax.invert_yaxis()
+    ax.legend(loc="lower right")
+    for i, row in diagnostics.reset_index(drop=True).iterrows():
+        ax.text(max(immediate[i] + 0.01, 0.01), i - 0.18, f"{immediate[i]:.1%}",
+                ha="left", va="center", fontsize=9)
+        ax.text(max(stable[i] + 0.01, 0.01), i + 0.18, f"{stable[i]:.1%}",
+                ha="left", va="center", fontsize=9)
+        ax.text(0.99, i, f"n={int(row['eligible_h2'])}, stable refs="
+                f"{int(row['stable_reference_blocks'])}/{int(row['immediate_reference_blocks'])}",
+                ha="right", va="center", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(path, dpi=160)
