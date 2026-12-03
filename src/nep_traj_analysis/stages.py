@@ -29,8 +29,8 @@ from nep_traj_analysis.run_files import (
 from nep_traj_analysis.runner import FINAL_STATUSES, WorkItem, latest_by_group, run_calls
 from nep_traj_analysis.sampling import draw_sample, eligibility
 from nep_traj_analysis.statistics import (
-    boundary_features, cost_summary, coverage, formatting_aspects, formatting_rules, outcome_relations,
-    recommendation_actions, reversals, segment_sizes, tag_frequencies, uncertainty,
+    POINTS_TABLE, boundary_features, boundary_points, cost_summary, coverage, formatting_aspects, formatting_rules,
+    outcome_relations, recommendation_actions, reversals, segment_sizes, tag_frequencies, uncertainty,
 )
 from nep_traj_analysis.synthesis import (
     REPORT_FILE, SYNTHESIS_FIELDS, render_cross_report, render_synthesis, trajectory_summaries,
@@ -326,6 +326,11 @@ def run_synthesize(config: TrajectoryAnalysisConfig, client: object = None) -> N
     latest = latest_by_group(records)
     ok = {g for g, r in latest.items() if r["status"] == "ok"}
     tables = {name: read_csv(paths.raw_dir / f"llm_{name}.csv") for name in LLM_TABLES}
+    # Written apart from stats, so the per-transition rows never enter the synthesis prompt or the report.
+    points = boundary_points(read_csv(paths.raw_dir / "transitions.csv"), tables["links"], ok)
+    assert_aggregate_only(points, POINTS_TABLE)
+    write_csv(paths.results_dir / f"{POINTS_TABLE}.csv", points)
+    log.info(f"{POINTS_TABLE}: {len(points)} labelled transitions written to {paths.results_dir}")
     user_text = render_synthesis(spec, stats, trajectory_summaries(tables, groups, ok))
     write_text(paths.raw_dir / "synthesis_prompt.txt", user_text)
     input_sha = hashlib.sha256(user_text.encode("utf-8")).hexdigest()

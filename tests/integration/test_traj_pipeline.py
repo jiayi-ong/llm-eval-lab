@@ -216,8 +216,13 @@ def test_synthesize_end_to_end(cfg: TrajectoryAnalysisConfig) -> None:
     assert "<output_schema>" not in fake.params[-1]["system"]
     sent = fake.params[-1]["messages"][0]["content"]
     assert "### formatting_rules" in sent and "def f()" not in sent and "user-secret" not in sent
+    assert "boundary_points" not in sent      # the per-transition table never reaches the model
     results = load_run_results(paths.results_dir)
     assert set(STATISTICS_TABLES) <= set(results)
+    points = results["boundary_points"]
+    assert len(points) > 0 and "transition_id" not in points.columns
+    assert set(points["boundary_label"]) <= {"none", "phase_boundary", "context_switch"}
+    assert "boundary_points" not in results["report"]
     assert "## LLM interpretation (synthesis_v1)" in results["report"]
     assert f"| g4 | {file_key('g4')} | representative |" in results["report"]
     assert set(results["validation_summary"]["population"]) == {"all", "sampled"}

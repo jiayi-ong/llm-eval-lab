@@ -9,7 +9,7 @@ This area runs the trajectory analysis of [`docs/llm-assisted-trajectory-analysi
 | `configs/` | Run configs. `example.yaml` is the commented template. |
 | `scripts/run.py` | The only entry point. It runs one stage of one run. |
 | `notebooks/run_report.ipynb` | Report template. It reads only `results/<run_id>/`. |
-| `results/<run_id>/` | Aggregate tables, run metadata and the cross-trajectory report. These can be committed. |
+| `results/<run_id>/` | Aggregate tables, run metadata and the cross-trajectory report, plus `boundary_points.csv`: one row of numeric features per labelled transition. These can be committed. |
 | `findings/<run_id>.md` | The researcher's interpretation of a run. |
 | `../src/nep_traj_analysis/` | The package: decoding, validation, sampling, measures, prompts, requests, statistics and stages. |
 | `../outputs/llm-trajectory-analysis/<run_id>/` | Raw run outputs: row-level, code-bearing and large files. This folder is gitignored and is never committed. |
@@ -50,7 +50,7 @@ Read a few files in `prompts/` after `prepare`, before you spend money on `annot
 |---|---|---|---|
 | `prepare` | none | `columns.csv`, `validation_flags.csv`, `groups.csv`, `snapshots.csv`, `transitions.csv`, `prompts/<file_key>.txt`, `run.log` | `columns.csv`, `validation_summary.csv`, `run_metadata.yaml` |
 | `annotate` | one per sampled trajectory | `responses.jsonl`, the five `llm_*.csv` tables, `reports/<file_key>.md` | the `annotate` section of `run_metadata.yaml` |
-| `synthesize` | one | `synthesis_prompt.txt`, `synthesis_responses.jsonl` | the aggregate tables, `cross_trajectory_report.md` |
+| `synthesize` | one | `synthesis_prompt.txt`, `synthesis_responses.jsonl` | the aggregate tables, `boundary_points.csv`, `cross_trajectory_report.md` |
 
 `run_metadata.yaml` is written to both folders. It holds the full config, the git commit, the dataset checksums, the rule and prompt versions, and a summary of each stage.
 
@@ -73,6 +73,7 @@ Prompts live in `src/nep_traj_analysis/prompts/<name>/`. Every answer is checked
 ## What may be committed
 
 - `results/<run_id>/`: aggregate tables, run metadata and the cross-trajectory report. A check at write time refuses any table with code, model rationales or row-level IDs. **Review `cross_trajectory_report.md` before committing it.** It contains model prose: the prompt forbids quoting code, but nothing guarantees that.
+- `results/<run_id>/boundary_points.csv` is the one per-transition table. It holds only the group ID, the model's boundary label and the numeric features of each labelled transition: no transition ID, no code and no prose. The same write-time check applies. It is never sent to the synthesis model and does not appear in the report.
 - `notebooks/<run_id>_report.ipynb`: an executed copy of the report template. Its outputs are aggregate-only, because it reads only the results folder.
 - `findings/<run_id>.md`: the researcher's interpretation.
 

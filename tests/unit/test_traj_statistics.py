@@ -6,7 +6,7 @@ import pytest
 
 from nep_traj_analysis.annotations import TABLE_COLUMNS
 from nep_traj_analysis.statistics import (
-    STATISTICS_TABLES, boundary_features, cost_summary, coverage, formatting_aspects, formatting_rules,
+    BOUNDARY_FEATURES, STATISTICS_TABLES, boundary_features, boundary_points, cost_summary, coverage, formatting_aspects, formatting_rules,
     outcome_relations, recommendation_actions, reversals, segment_sizes, tag_frequencies, uncertainty,
 )
 
@@ -141,6 +141,26 @@ def test_boundary_features() -> None:
     assert b.loc[("none", "gap_s"), "p50"] == 20.0
     assert b.loc[("none", "restores_earlier"), "mean"] == 0.5     # g1 T2 and g2 T2 restore; 2 of 4
     assert b.loc[("phase_boundary", "restores_earlier"), "mean"] == 0.0
+
+
+def boundary_links() -> pd.DataFrame:
+    """g2's T1 and T3 are phase boundaries; every other transition of g1 and g2 is none."""
+    return llm_rows("links", [
+        {"group_id": g, "link_id": f"T{i}", "link_type": "boundary",
+         "label": "phase_boundary" if (g, i) in {("g2", 1), ("g2", 3)} else "none"}
+        for g, n in (("g1", 2), ("g2", 4)) for i in range(1, n + 1)])
+
+
+def test_boundary_points() -> None:
+    """One row per labelled transition of an ok group, in transition order, with no transition ID."""
+    points = boundary_points(transitions(), boundary_links(), {"g2"})
+    assert list(points.columns) == ["group_id", "boundary_label", *BOUNDARY_FEATURES, "restores_earlier"]
+    assert list(points["group_id"]) == ["g2"] * 4
+    assert list(points["boundary_label"]) == ["phase_boundary", "none", "phase_boundary", "none"]
+    assert list(points["gap_s"]) == [10.0, 20.0, 30.0, 40.0]
+    assert list(points["restores_earlier"]) == [False, True, False, False]
+    none = boundary_points(transitions(), boundary_links(), set())
+    assert none.empty and list(none.columns) == list(points.columns)
 
 
 def test_formatting_rules_confusion() -> None:

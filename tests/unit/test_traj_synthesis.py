@@ -116,13 +116,18 @@ def test_cross_report_without_synthesis() -> None:
 
 def test_load_run_results(tmp_path: Path) -> None:
     """Loads every results file; a missing one is named in the error."""
-    for name in ("columns", *REPORT_TABLES):
+    for name in ("columns", *REPORT_TABLES, "boundary_points"):
         write_csv(tmp_path / f"{name}.csv", pd.DataFrame({"group_id": ["001"], "n": [1]}))
     write_text(tmp_path / "run_metadata.yaml", "run_id: r1\n")
     write_text(tmp_path / "cross_trajectory_report.md", "# report\n")
     results = load_run_results(tmp_path)
     assert results["metadata"]["run_id"] == "r1" and results["report"] == "# report\n"
     assert set(STATISTICS_TABLES) <= set(results) and results["coverage"].loc[0, "group_id"] == "001"
+    assert results["boundary_points"].loc[0, "group_id"] == "001"
+    (tmp_path / "boundary_points.csv").unlink()
+    with pytest.raises(FileNotFoundError, match="boundary_points.csv"):
+        load_run_results(tmp_path)
+    write_csv(tmp_path / "boundary_points.csv", pd.DataFrame({"group_id": ["001"]}))
     (tmp_path / "uncertainty.csv").unlink()
     with pytest.raises(FileNotFoundError, match="uncertainty.csv"):
         load_run_results(tmp_path)

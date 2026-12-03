@@ -2,7 +2,9 @@
 
 Every run has two folders named by its run ID:
 - the raw folder (gitignored) holds row-level, code-bearing and large files;
-- the results folder (committable) holds aggregate tables only.
+- the results folder (committable) holds aggregate tables, plus one per-transition
+  table of numeric features (statistics.boundary_points), with no code and no
+  transition or developer IDs.
 
 All text is written as UTF-8 with LF line endings, so files are identical on
 Windows and macOS.

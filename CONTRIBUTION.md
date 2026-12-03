@@ -44,7 +44,7 @@ The project targets Python 3.11 (`requires-python = ">=3.11,<3.12"`). Add depend
 | `tests/` | `unit/`, `integration/` and `fixtures/`. |
 | `eda/` | EDA and validation of raw coding sequences: `notebooks/`, `findings/`, `results/`. See [`eda/README.md`](eda/README.md). |
 | `data_engineering/` | Preprocessing studies (`notebooks/`, `findings/`, `results/`) and the pipeline's `configs/` and `scripts/`. See [`data_engineering/README.md`](data_engineering/README.md). |
-| `llm-trajectory-analysis/` | LLM-assisted trajectory analysis of raw DECODE data: `configs/`, `scripts/`, `notebooks/`, `results/`, `findings/`; its package is `src/nep_traj_analysis/`. Results and notebook outputs: aggregates only. See [`llm-trajectory-analysis/README.md`](llm-trajectory-analysis/README.md). |
+| `llm-trajectory-analysis/` | LLM-assisted trajectory analysis of raw DECODE data: `configs/`, `scripts/`, `notebooks/`, `results/`, `findings/`; its package is `src/nep_traj_analysis/`. Results and notebook outputs: aggregates only, plus the one per-transition table of numeric features described in its README. See [`llm-trajectory-analysis/README.md`](llm-trajectory-analysis/README.md). |
 | `scripts/` | Reserved for later work. |
 
 Inside `src/`, group files by functional area, one folder per area, as in `inference/`, `scoring/` and `analysis/`. Each file holds one focused responsibility. A helper that another module imports is public, so it has no leading underscore.

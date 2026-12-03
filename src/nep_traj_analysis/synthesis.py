@@ -15,7 +15,7 @@ import yaml
 from nep_traj_analysis.prompts import PromptSpec
 from nep_traj_analysis.reports import markdown_table
 from nep_traj_analysis.run_files import METADATA_FILE, read_csv
-from nep_traj_analysis.statistics import STATISTICS_TABLES
+from nep_traj_analysis.statistics import POINTS_TABLE, STATISTICS_TABLES
 
 # The order of design 6.10 step 1: coverage, the validation summary, then the other statistics.
 REPORT_TABLES = ("coverage", "validation_summary", *STATISTICS_TABLES[1:])
@@ -170,17 +170,19 @@ def report_section(report: str, heading: str) -> str:
 
 
 def load_run_results(results_dir: Path) -> dict:
-    """Loads a run's committed results: metadata, every aggregate table and the cross-trajectory report.
+    """Loads a run's committed results: metadata, every table and the cross-trajectory report.
+
+    The tables are the aggregate ones (REPORT_TABLES), columns and the per-transition boundary_points.
 
     Raises:
         FileNotFoundError: Naming the first missing file.
     """
-    names = [METADATA_FILE, "columns.csv", *(f"{t}.csv" for t in REPORT_TABLES), REPORT_FILE]
+    names = [METADATA_FILE, "columns.csv", *(f"{t}.csv" for t in REPORT_TABLES), f"{POINTS_TABLE}.csv", REPORT_FILE]
     for name in names:
         if not (results_dir / name).exists():
             raise FileNotFoundError(f"{results_dir / name} is missing; has the synthesize stage run?")
     results: dict = {"metadata": yaml.safe_load((results_dir / METADATA_FILE).read_text(encoding="utf-8"))}
-    for table in ("columns", *REPORT_TABLES):
+    for table in ("columns", *REPORT_TABLES, POINTS_TABLE):
         results[table] = read_csv(results_dir / f"{table}.csv")
     results["report"] = (results_dir / REPORT_FILE).read_bytes().decode("utf-8")
     return results

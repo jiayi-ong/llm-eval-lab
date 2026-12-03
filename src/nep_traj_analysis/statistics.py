@@ -1,9 +1,15 @@
 """Cross-trajectory aggregate tables for the results folder (design 6.7 and 6.10, step 1).
 
-Every table here is aggregate-only: counts, shares and quantiles, with no code,
-no model prose and no row-level IDs. "ok groups" are the sampled groups whose
-latest response is ok; LLM-based tables use only those, and say so through
-their denominators.
+Every table in STATISTICS_TABLES is aggregate-only: counts, shares and
+quantiles, with no code, no model prose and no row-level IDs. "ok groups" are
+the sampled groups whose latest response is ok; LLM-based tables use only
+those, and say so through their denominators.
+
+boundary_points is the one exception (design 6.11, amended 2026-12-03): one
+row per labelled transition, holding only its group ID, boundary label and
+numeric features, so the report can test and plot the features per transition.
+It is not in STATISTICS_TABLES, so it never reaches the synthesis prompt or
+the cross-trajectory report.
 
 Population estimates (design 6.3) appear only as weighted_share, in
 tag_frequencies and outcome_relations:
@@ -27,6 +33,8 @@ STATISTICS_TABLES = (
     "coverage", "segment_sizes", "tag_frequencies", "reversals", "boundary_features", "formatting_rules",
     "formatting_aspects", "outcome_relations", "recommendation_actions", "uncertainty", "cost_summary",
 )
+# The per-transition table (see boundary_points); deliberately not in STATISTICS_TABLES.
+POINTS_TABLE = "boundary_points"
 STATUSES = (*sorted(FINAL_STATUSES), "api_error")
 DROP_REASONS = ("too_few_snapshots", "too_long", "validation_error")
 ALL = "all"
@@ -151,6 +159,15 @@ def reversals(links: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
     return pd.DataFrame(records, columns=["kind", "links_per_trajectory", "n_trajectories"])
 
 
+def _labelled_transitions(transitions: pd.DataFrame, links: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
+    """The transitions of ok groups joined to their LLM boundary label (column "label"), in transition order.
+
+    A transition without a boundary entry is left out.
+    """
+    labels = links[(links["link_type"] == "boundary") & links["group_id"].isin(ok)][["group_id", "link_id", "label"]]
+    return transitions.merge(labels, left_on=["group_id", "transition_id"], right_on=["group_id", "link_id"])
+
+
 def boundary_features(transitions: pd.DataFrame, links: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
     """For each LLM boundary label: n, mean and quantiles of the deterministic change features.
 
@@ -160,8 +177,7 @@ def boundary_features(transitions: pd.DataFrame, links: pd.DataFrame, ok: set[st
     restores_earlier the mean is the rate and the quantiles are left blank.
     """
     columns = ["boundary_label", "feature", "n", "mean", *(f"p{q}" for q in QUANTILES)]
-    labels = links[(links["link_type"] == "boundary") & links["group_id"].isin(ok)][["group_id", "link_id", "label"]]
-    joined = transitions.merge(labels, left_on=["group_id", "transition_id"], right_on=["group_id", "link_id"])
+    joined = _labelled_transitions(transitions, links, ok)
     records = []
     for label, rows in joined.groupby("label", sort=True):
         for feature in BOUNDARY_FEATURES:
@@ -174,6 +190,19 @@ def boundary_features(transitions: pd.DataFrame, links: pd.DataFrame, ok: set[st
         records.append({"boundary_label": label, "feature": "restores_earlier", "n": len(rate),
                         "mean": float(rate.mean()), **{f"p{q}": float("nan") for q in QUANTILES}})
     return pd.DataFrame(records, columns=columns)
+
+
+def boundary_points(transitions: pd.DataFrame, links: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
+    """One row per labelled transition of an ok group: group ID, LLM boundary label and the numeric features.
+
+    This is the per-transition table behind boundary_features. The report uses
+    it for tests and scatter plots that need paired values per transition, and
+    for a bootstrap that resamples whole trajectories by group_id. It holds no
+    transition ID, no text and no prose, and it is not one of STATISTICS_TABLES.
+    """
+    columns = ["group_id", "boundary_label", *BOUNDARY_FEATURES, "restores_earlier"]
+    joined = _labelled_transitions(transitions, links, ok).rename(columns={"label": "boundary_label"})
+    return joined[columns].reset_index(drop=True)
 
 
 def _has_tag(annotations: pd.DataFrame, kind: str, tag: str) -> set[tuple[str, str]]:

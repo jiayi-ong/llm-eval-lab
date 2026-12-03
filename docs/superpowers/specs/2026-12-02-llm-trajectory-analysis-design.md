@@ -53,7 +53,7 @@ This design is a small, self-contained sub-module that runs the analysis on a st
 ## 3. Constraints
 
 - **Provider.** Claude, through the official `anthropic` Python SDK. No agent framework.
-- **Repository rules.** `CLAUDE.md` and `CONTRIBUTION.md` apply: typed dataclass configs; plain Google-style docstrings; tests for all `src/` code, with independently derived expected values; no data or raw outputs committed. Committed results and notebook outputs contain **aggregates only**, as in `eda/README.md`.
+- **Repository rules.** `CLAUDE.md` and `CONTRIBUTION.md` apply: typed dataclass configs; plain Google-style docstrings; tests for all `src/` code, with independently derived expected values; no data or raw outputs committed. Committed results and notebook outputs contain **aggregates only**, as in `eda/README.md`. The one exception is `boundary_points.csv` (section 6.10, amended 2026-12-03): numeric features per labelled transition, with no code and no transition, developer or user IDs.
 - **Data use.** DECODE is anonymized, and its terms do not prohibit AI processing. `user_id` is still never placed in a prompt.
 - **Platforms.** The CLI must work unchanged on Windows and macOS (section 6.13). CI runs on Linux, CPU only, with no network and no API key.
 - **Leakage.** The LLM produces *retrospective* labels, so it may see the whole trajectory, including later snapshots and outcomes. These labels must never become predictor inputs.
@@ -390,6 +390,7 @@ The synthesis call (section 6.10) reads the free-text descriptions and proposes 
    - `tag_frequencies.csv`: per scope, with explicit denominators, per stratum and pooled, both unweighted and weighted by 1/π.
    - `reversals.csv`: `rollback` and `context_return` links per trajectory, as a distribution.
    - `boundary_features.csv`: for each LLM boundary label, the n, mean and quantiles (p10, p25, p50, p75, p90) of `gap_s`, `normalized_churn`, `char_similarity` and each rule's `substantive_line_work`, plus the rate of `restores_earlier`. This is the core evidence on whether change-point features recover the reviewed boundaries. The model never saw these features.
+   - `boundary_points.csv` (amended 2026-12-03): one row per labelled transition of an ok group, with `group_id`, `boundary_label`, the same features and `restores_earlier`, and no transition ID. It lets the report notebook pair two features of the same transition (its part 7) and resample whole trajectories for its tests (parts 6 and 7). It is the one per-transition table in the results folder. It is written apart from the other statistics, so it is not part of the synthesis input or the report.
    - `formatting_rules.csv`, `formatting_aspects.csv`, `outcome_relations.csv` and `recommendation_actions.csv` (section 6.7).
    - `uncertainty.csv`: the share of `low` and `unknown` confidence, and of `uncertain` tags.
    - `cost_summary.csv`: calls by status, total tokens and cost, and latency quantiles.
@@ -421,10 +422,10 @@ outputs/llm-trajectory-analysis/<run_id>/        # RAW: gitignored; row-level, c
   llm_contexts.csv  llm_segments.csv  llm_links.csv  llm_annotations.csv  llm_recommendations.csv
   reports/<file_key>.md
 
-llm-trajectory-analysis/results/<run_id>/        # CONSOLIDATED: aggregate-only; safe to commit
+llm-trajectory-analysis/results/<run_id>/        # CONSOLIDATED: aggregates, plus boundary_points.csv; safe to commit
   run_metadata.yaml
   columns.csv  validation_summary.csv  coverage.csv  segment_sizes.csv  tag_frequencies.csv
-  reversals.csv  boundary_features.csv  formatting_rules.csv  formatting_aspects.csv
+  reversals.csv  boundary_features.csv  boundary_points.csv  formatting_rules.csv  formatting_aspects.csv
   outcome_relations.csv  recommendation_actions.csv  uncertainty.csv  cost_summary.csv
   cross_trajectory_report.md
 ```
@@ -450,15 +451,15 @@ stages:                         # each stage adds its own section when it finish
 ```
 
 **Rules**
-- Stages write row-level, code-bearing and large files **only** to the raw folder, and aggregate tables **only** to the results folder.
-- A unit test checks that no results-folder table has a denylisted column: `user_id`, any `edit_*` or `outcome_*` code field, `rationale`, `*_description`, `formatting_note`. It also checks that no table has one row per snapshot or transition.
+- Stages write row-level, code-bearing and large files **only** to the raw folder, and aggregate tables **only** to the results folder. The one exception is `boundary_points.csv` (section 6.10): one row per labelled transition, holding only numeric features, the boundary label and the group ID.
+- Every results-folder table is checked when written, and a test checks it again: no table may have a denylisted column, such as `user_id`, any `edit_*` or `outcome_*` code field, `rationale`, `*_description`, `formatting_note`, `transition_id` or `snapshot_id`. The ID columns are denylisted so that no table can be keyed by snapshot or transition. (Amended 2026-12-03: an earlier version said a test also refused tables with one row per transition; the check has always been by column. `boundary_points.csv` has one row per transition but no transition ID.)
 - Group IDs may appear in the results folder, as drill-down references in the cross-trajectory report. They are not developer or user IDs.
 - **Committing is the researcher's choice.** Results folders of scratch runs can simply be deleted. Before committing, review `cross_trajectory_report.md`, because it is model prose: the prompt forbids code quotes, but nothing guarantees it.
 - Each stage fails fast if the inputs it needs are missing. It refuses to overwrite its own outputs, except for appending to `responses.jsonl` on resume and adding its own `stages` section to `run_metadata.yaml`.
 
 ### 6.12 Report notebook
 
-`llm-trajectory-analysis/notebooks/run_report.ipynb` is a template. Its first cell sets `RUN_ID`. It reads **only** `llm-trajectory-analysis/results/<RUN_ID>/`, so anyone with the repository can run it without raw data, and its saved outputs are aggregate-only. To keep a run, save an executed copy as `notebooks/<run_id>_report.ipynb` and commit it with the results folder. The researcher writes the interpretation in `findings/<run_id>.md`, using `eda/README.md`'s five sections, which keeps observation separate from interpretation.
+`llm-trajectory-analysis/notebooks/run_report.ipynb` is a template. Its first cell sets `RUN_ID`. It reads **only** `llm-trajectory-analysis/results/<RUN_ID>/`, so anyone with the repository can run it without raw data. Its saved outputs are aggregates, plus the per-transition scatter plots of `boundary_points.csv` (amended 2026-12-03). To keep a run, save an executed copy as `notebooks/<run_id>_report.ipynb` and commit it with the results folder. The researcher writes the interpretation in `findings/<run_id>.md`, using `eda/README.md`'s five sections, which keeps observation separate from interpretation.
 
 Each cell answers one question, with a Markdown heading and a table or a simple matplotlib figure. Interpretation goes in the findings file, not the code.
 
