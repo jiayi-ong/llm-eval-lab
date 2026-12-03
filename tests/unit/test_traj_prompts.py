@@ -39,7 +39,7 @@ def copy_prompt(src: Path, dst: Path, crlf: bool) -> None:
         (dst / path.name).write_bytes(data.replace(b"\n", b"\r\n") if crlf else data)
 
 
-@pytest.mark.parametrize("name", ["trajectory_v1"])
+@pytest.mark.parametrize("name", ["trajectory_v1", "synthesis_v1"])
 def test_schema_is_strict(name: str) -> None:
     """Every object forbids extra keys and requires all its properties; no unsupported keywords."""
     spec = load_prompt(name)
@@ -50,7 +50,7 @@ def test_schema_is_strict(name: str) -> None:
         assert not FORBIDDEN_KEYWORDS & set(node), node
 
 
-@pytest.mark.parametrize("name", ["trajectory_v1"])
+@pytest.mark.parametrize("name", ["trajectory_v1", "synthesis_v1"])
 def test_every_enum_defined_in_system(name: str) -> None:
     """schema.json is the source of every vocabulary, and system.md defines each value."""
     spec = load_prompt(name)

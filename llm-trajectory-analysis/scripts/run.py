@@ -12,9 +12,9 @@ from pathlib import Path
 
 from nep_traj_analysis.config import load_analysis_config
 from nep_traj_analysis.run_files import run_paths, setup_logging
-from nep_traj_analysis.stages import run_annotate, run_prepare
+from nep_traj_analysis.stages import run_annotate, run_prepare, run_synthesize
 
-STAGES = {"prepare": run_prepare, "annotate": run_annotate}
+STAGES = {"prepare": run_prepare, "annotate": run_annotate, "synthesize": run_synthesize}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -23,9 +23,15 @@ from nep_eval.provenance import REPO_DIR
 from nep_eval.store import read_jsonl
 from nep_traj_analysis import prompts
 from nep_traj_analysis.config import TrajectoryAnalysisConfig, load_analysis_config
-from nep_traj_analysis.run_files import LOGGER_NAME, file_key, read_csv, read_metadata, run_paths
-from nep_traj_analysis.stages import run_annotate, run_prepare
-from traj_helpers import FakeClient, fake_trajectory_response, final, traj_rows, write_parquet
+from nep_traj_analysis.run_files import (
+    LOGGER_NAME, assert_aggregate_only, file_key, read_csv, read_metadata, run_paths,
+)
+from nep_traj_analysis.stages import run_annotate, run_prepare, run_synthesize
+from nep_traj_analysis.statistics import STATISTICS_TABLES
+from nep_traj_analysis.synthesis import load_run_results
+from traj_helpers import (
+    FakeClient, fake_synthesis_response, fake_trajectory_response, final, traj_rows, write_parquet,
+)
 
 EXAMPLE = REPO_DIR / "llm-trajectory-analysis" / "configs" / "example.yaml"
 SCRIPT = REPO_DIR / "llm-trajectory-analysis" / "scripts" / "run.py"
@@ -57,11 +63,14 @@ def make_config(tmp_path: Path) -> TrajectoryAnalysisConfig:
 
 
 def answer(params: dict, broken_for: int | None = None) -> object:
-    """Answers a trajectory prompt with a valid response built from its header and outcome headings.
+    """Answers a trajectory prompt from its header and outcome headings, and a synthesis prompt from its group IDs.
 
     For a trajectory with `broken_for` snapshots, the answer cites S10, which does not exist.
     """
     text = params["messages"][0]["content"]
+    if "# Trajectory summaries" in text:
+        group_ids = re.findall(r'"group_id": "([^"]+)"', text)
+        return final("end_turn", json.dumps(fake_synthesis_response(sorted(set(group_ids)))))
     n = int(re.match(r"Number of snapshots: (\d+)", text).group(1))
     response = fake_trajectory_response(n, re.findall(r"^### (O\d+) ", text, re.MULTILINE))
     if n == broken_for:
@@ -185,3 +194,47 @@ def test_cli_prepare(tmp_path: Path) -> None:
     paths = run_paths(load_analysis_config(tmp_path / "config.yaml"))
     assert "validate:" in (paths.raw_dir / "run.log").read_text(encoding="utf-8")
     assert isinstance(pd.read_csv(paths.raw_dir / "groups.csv"), pd.DataFrame)
+
+
+def test_synthesize_end_to_end(cfg: TrajectoryAnalysisConfig) -> None:
+    """synthesize writes aggregate-only results and the report, from one call, and refuses to run twice."""
+    paths = run_prepare(cfg)
+    fake = FakeClient(answer)
+    run_annotate(cfg, client=fake)
+    run_synthesize(cfg, client=fake)
+    assert fake.calls == 4
+    sent = fake.params[-1]["messages"][0]["content"]
+    assert "### formatting_rules" in sent and "def f()" not in sent and "user-secret" not in sent
+    results = load_run_results(paths.results_dir)
+    assert set(STATISTICS_TABLES) <= set(results)
+    assert "## LLM interpretation (synthesis_v1)" in results["report"]
+    assert f"| g4 | {file_key('g4')} | representative |" in results["report"]
+    assert set(results["validation_summary"]["population"]) == {"all", "sampled"}
+    for csv in paths.results_dir.glob("*.csv"):
+        assert_aggregate_only(pd.read_csv(csv), csv.name)
+    assert "def f()" not in results["report"] and "user-secret" not in results["report"]
+    assert results["coverage"].set_index("stratum").loc["all", "n_ok"] == 3
+    synth = read_metadata(paths)["stages"]["synthesize"]
+    assert synth["status"] == "ok" and synth["reused_response"] is False
+    with pytest.raises(FileExistsError, match="cross_trajectory_report.md"):
+        run_synthesize(cfg, client=fake)
+
+
+def test_synthesize_reuses_response_for_same_input(cfg: TrajectoryAnalysisConfig) -> None:
+    """After the report is deleted, an unchanged input reuses the saved answer instead of paying again."""
+    paths = run_prepare(cfg)
+    fake = FakeClient(answer)
+    run_annotate(cfg, client=fake)
+    run_synthesize(cfg, client=fake)
+    first = (paths.results_dir / "validation_summary.csv").read_bytes()
+    (paths.results_dir / "cross_trajectory_report.md").unlink()
+    run_synthesize(cfg, client=fake)
+    assert fake.calls == 4 and read_metadata(paths)["stages"]["synthesize"]["reused_response"] is True
+    assert (paths.results_dir / "validation_summary.csv").read_bytes() == first
+
+
+def test_synthesize_before_annotate_fails(cfg: TrajectoryAnalysisConfig) -> None:
+    """synthesize needs annotate's outputs."""
+    run_prepare(cfg)
+    with pytest.raises(FileNotFoundError, match="annotate"):
+        run_synthesize(cfg, client=FakeClient(answer))

@@ -150,3 +150,21 @@ def fake_trajectory_response(n_snapshots: int, outcome_ids: list[str]) -> dict:
                              "targets": ["P1"], "rationale": "nothing to remove", "confidence": "medium"}],
         "uncertainties": ["whether all snapshots are one file"],
     }
+
+
+def fake_synthesis_response(group_ids: list[str]) -> dict:
+    """A minimal valid synthesis_v1 answer that cites the given groups."""
+    return {
+        "patterns": "Most trajectories are one steady phase (see segment_sizes).",
+        "exceptions": "None stand out.",
+        "uncertainty_and_coverage": "Coverage is small; see coverage.",
+        "implications_segmentation": "Gaps alone do not mark phases.",
+        "implications_resampling_normalization": "Keep every snapshot.",
+        "formatting_rule_evidence": "fmt_trailing agrees best (see formatting_rules).",
+        "proposed_outcome_relation_labels": [
+            {"name": "matches_final", "definition": "The outcome equals the last snapshot.",
+             "example_group_ids": group_ids[:1]}],
+        "proposed_recommendation_actions": [
+            {"name": "flag_only", "definition": "Keep the trajectory and mark it.", "example_group_ids": group_ids}],
+        "trajectories_to_review": [{"group_id": g, "reason": "representative"} for g in group_ids],
+    }

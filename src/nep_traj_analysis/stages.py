@@ -7,12 +7,15 @@ missing and never overwrite another stage's outputs.
 The annotate and synthesize stages import `request` (and so anthropic) inside
 the function, so that prepare runs without the optional `llm` extra.
 """
+import hashlib
 import logging
 import time
 from collections import Counter
 from datetime import datetime, timezone
 
-from nep_eval.store import read_jsonl
+import pandas as pd
+
+from nep_eval.store import append_records, read_jsonl
 from nep_traj_analysis import prompts
 from nep_traj_analysis.annotations import build_tables, check_response
 from nep_traj_analysis.config import TrajectoryAnalysisConfig
@@ -23,8 +26,15 @@ from nep_traj_analysis.run_files import (
     LOGGER_NAME, METADATA_FILE, RunPaths, assert_aggregate_only, build_metadata, check_resume_config, read_csv,
     read_metadata, resolve, run_paths, set_stage, write_csv, write_metadata, write_text,
 )
-from nep_traj_analysis.runner import WorkItem, latest_by_group, run_calls
+from nep_traj_analysis.runner import FINAL_STATUSES, WorkItem, latest_by_group, run_calls
 from nep_traj_analysis.sampling import draw_sample, eligibility
+from nep_traj_analysis.statistics import (
+    boundary_features, cost_summary, coverage, formatting_aspects, formatting_rules, outcome_relations,
+    recommendation_actions, reversals, segment_sizes, tag_frequencies, uncertainty,
+)
+from nep_traj_analysis.synthesis import (
+    REPORT_FILE, SYNTHESIS_FIELDS, render_cross_report, render_synthesis, trajectory_summaries,
+)
 from nep_traj_analysis.validation import VALIDATION_VERSION, column_profile, is_missing_id, summarize, validate
 
 VOCABULARY_VERSION = "provisional_v0"
@@ -232,3 +242,115 @@ def run_annotate(config: TrajectoryAnalysisConfig, client: object = None) -> Non
     set_stage(paths, "annotate", section)
     log.info(f"annotate done: {section['status_counts']}, total cost ${section['total_cost_usd']:.2f}")
 
+
+
+def _statistics(paths: RunPaths, groups: pd.DataFrame, records: list[dict]) -> dict[str, pd.DataFrame]:
+    """Computes every aggregate table of design 6.10 step 1, in report order.
+
+    The validation summary keeps prepare's "all" rows and adds the same rates
+    restricted to the sampled groups. Dataset-level flags apply to every
+    population, so they are kept in the sampled one.
+    """
+    raw = paths.raw_dir
+    snapshots = read_csv(raw / "snapshots.csv")
+    transitions = read_csv(raw / "transitions.csv")
+    flags = read_csv(raw / "validation_flags.csv")
+    tables = {name: read_csv(raw / f"llm_{name}.csv") for name in LLM_TABLES}
+    latest = latest_by_group(records)
+    ok = {g for g, r in latest.items() if r["status"] == "ok"}
+
+    sampled = groups[groups["sampled"]]
+    in_sample = flags["group_id"].isin(set(sampled["group_id"])) | (flags["scope"] == "dataset")
+    sampled_summary = summarize(flags[in_sample], int(sampled["n_rows"].sum()), len(sampled), population="sampled")
+    saved_summary = read_csv(paths.results_dir / "validation_summary.csv")
+    all_summary = saved_summary[saved_summary["population"] == "all"]
+    return {
+        "coverage": coverage(groups, latest),
+        "validation_summary": pd.concat([all_summary, sampled_summary], ignore_index=True),
+        "segment_sizes": segment_sizes(tables["segments"], ok),
+        "tag_frequencies": tag_frequencies(tables["annotations"], transitions, snapshots, groups, ok),
+        "reversals": reversals(tables["links"], ok),
+        "boundary_features": boundary_features(transitions, tables["links"], ok),
+        "formatting_rules": formatting_rules(transitions, tables["annotations"], groups, ok),
+        "formatting_aspects": formatting_aspects(tables["annotations"], transitions, ok),
+        "outcome_relations": outcome_relations(tables["annotations"], snapshots, ok),
+        "recommendation_actions": recommendation_actions(tables["recommendations"], ok),
+        "uncertainty": uncertainty(tables),
+        "cost_summary": cost_summary(records),
+    }
+
+
+def run_synthesize(config: TrajectoryAnalysisConfig, client: object = None) -> None:
+    """Runs stage synthesize: aggregate tables, one synthesis call, and the cross-trajectory report.
+
+    The tables are written before the call, so they exist even if the call
+    fails. A saved final answer is reused when the synthesis input is
+    byte-identical, so deleting the report and re-running costs nothing; a
+    changed input (for example after annotate filled gaps) makes a new call.
+    A prompt larger than the model's context window is rejected by the API,
+    and that error stops the stage.
+
+    Args:
+        config: The run config; it must equal the prepared one except for pacing fields.
+        client: An API client; None creates the real one from the config when a call is needed.
+
+    Raises:
+        FileExistsError: If the report already exists.
+        FileNotFoundError: If the annotate stage has not run.
+    """
+    from nep_traj_analysis import request
+
+    log = logging.getLogger(LOGGER_NAME)
+    paths, metadata, spec = _load_prepared(config, config.llm.synthesis_prompt)
+    report_path = paths.results_dir / REPORT_FILE
+    if report_path.exists():
+        raise FileExistsError(f"{report_path} already exists; delete it to re-run synthesize")
+    if "annotate" not in metadata["stages"]:
+        raise FileNotFoundError(f"{paths.raw_dir} has no annotate results; run the annotate stage first")
+
+    groups = read_csv(paths.raw_dir / "groups.csv")
+    responses_path = paths.raw_dir / "responses.jsonl"
+    records = read_jsonl(responses_path)[0] if responses_path.exists() else []
+    stats = _statistics(paths, groups, records)
+    for name, df in stats.items():
+        assert_aggregate_only(df, name)
+        write_csv(paths.results_dir / f"{name}.csv", df)
+    log.info(f"statistics: {len(stats)} tables written to {paths.results_dir}")
+
+    latest = latest_by_group(records)
+    ok = {g for g, r in latest.items() if r["status"] == "ok"}
+    tables = {name: read_csv(paths.raw_dir / f"llm_{name}.csv") for name in LLM_TABLES}
+    user_text = render_synthesis(spec, stats, trajectory_summaries(tables, groups, ok))
+    write_text(paths.raw_dir / "synthesis_prompt.txt", user_text)
+    input_sha = hashlib.sha256(user_text.encode("utf-8")).hexdigest()
+
+    synthesis_path = paths.raw_dir / "synthesis_responses.jsonl"
+    previous = read_jsonl(synthesis_path)[0] if synthesis_path.exists() else []
+    reusable = [r for r in previous if r["status"] in FINAL_STATUSES and r.get("input_sha256") == input_sha]
+    if reusable:
+        record = reusable[-1]
+        log.info(f"synthesis: reusing the saved {record['status']} answer for the same input")
+    else:
+        if client is None:
+            client = request.make_client(config.llm)
+        log.info(f"synthesis: calling {config.llm.model} with {len(user_text):,} characters")
+        params = request.build_params(spec, user_text, config.llm)
+        record = request.call_model(client, params, config.llm.prices_usd_per_mtok)
+        missing = [field for field, _ in SYNTHESIS_FIELDS if record["status"] == "ok" and field not in record["parsed"]]
+        if missing:
+            record.update(status="invalid_output", error_message=f"missing fields: {', '.join(missing)}")
+        record.update(prompt_name=spec.name, prompt_sha=spec.sha256, input_sha256=input_sha,
+                      attempt_index=len(previous))
+        append_records(synthesis_path, [record])
+
+    file_keys = dict(zip(groups.loc[groups["sampled"], "group_id"], groups.loc[groups["sampled"], "file_key"]))
+    write_text(report_path, render_cross_report(metadata, stats, record, file_keys))
+    set_stage(paths, "synthesize", {
+        "finished_utc": _now(),
+        "status": record["status"],
+        "reused_response": bool(reusable),
+        "cost_usd": record.get("cost_usd"),
+        "n_ok_groups": len(ok),
+        "n_prompt_chars": len(user_text),
+    })
+    log.info(f"synthesize done: status {record['status']}, report {report_path}")
