@@ -11,7 +11,7 @@ This area runs the trajectory analysis of [`docs/llm-assisted-trajectory-analysi
 | `notebooks/run_report.ipynb` | Report template. It reads only `results/<run_id>/`. |
 | `results/<run_id>/` | Aggregate tables, run metadata and the cross-trajectory report, plus `boundary_points.csv`: one row of numeric features per labelled transition. These can be committed. |
 | `findings/<run_id>.md` | The researcher's interpretation of a run. |
-| `../src/nep_traj_analysis/` | The package: decoding, validation, sampling, measures, prompts, requests, statistics and stages. |
+| `../src/nep_traj_analysis/` | The package: decoding, validation, sampling, measures, prompts, requests, statistics, discrimination tests and stages. |
 | `../outputs/llm-trajectory-analysis/<run_id>/` | Raw run outputs: row-level, code-bearing and large files. This folder is gitignored and is never committed. |
 
 ## Setup
