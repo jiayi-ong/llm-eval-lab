@@ -105,9 +105,9 @@ stages:
       invalid_output: 2
     total_cost_usd: 4.934336
   synthesize:
-    finished_utc: '2026-12-03T04:23:19.121828+00:00'
+    finished_utc: '2026-12-03T06:42:53.647227+00:00'
     status: ok
-    reused_response: false
+    reused_response: true
     cost_usd: 0.369764
     n_ok_groups: 21
     n_prompt_chars: 105604

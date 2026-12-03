@@ -62,7 +62,7 @@ Running `prepare` alone with `coverage_ratio: 1.0` gives the deterministic table
 - **Resuming checks the config and prompts.** The config must be unchanged, except for `description`, `llm.concurrency`, `llm.max_cost_usd` and `llm.progress_interval_s`. The prompt files must also be unchanged.
 - **Ctrl+C.** The first Ctrl+C stops new calls and waits for the calls already in flight, which are saved. A second Ctrl+C exits at once; calls still in flight are lost, but they are retried on the next run.
 - **Cost cap.** `annotate` stops starting new calls once the run's total cost reaches `llm.max_cost_usd`.
-- **Stages never overwrite their outputs.** `prepare` refuses to run in a folder that already holds a prepared run. `synthesize` refuses if the report exists. To redo it, delete `cross_trajectory_report.md`. A saved synthesis answer is reused if its input is unchanged.
+- **Stages never overwrite their outputs.** `prepare` refuses to run in a folder that already holds a prepared run. `synthesize` refuses if the report exists. To redo it, delete `cross_trajectory_report.md`. A saved synthesis answer is reused if its input is unchanged. Re-running `synthesize` also writes any results table added to the code since; run_0001's `boundary_points.csv` was added this way, reusing the saved answer at no cost.
 
 ## Prompt versions
 
