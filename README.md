@@ -69,6 +69,8 @@ Edit blocks come from a versioned line diff (`diff_v1`). They are matched one-to
 
 Metric 6 uses proposed `retention_v1`: the same exact edit block must appear in the current-to-target and current-to-follow-up diffs. This permits unrelated edits elsewhere, but a changed or merged block fails the test. Its `stable_h2_status`, stable reference count and match credit are saved per example. The analysis writes `stability_diagnostics.csv` and `fig_stable_h2.png`; these compare immediate and stable edit F1 on the **same** observed, valid population, with censored counts and denominators visible. The CI fixture uses simulated data and is a pipeline check, not a model result. See [the metric-6 plan](docs/superpowers/plans/2026-12-02-stable-f1.md).
 
+For a short presentation, analysis also writes `headline_metrics.csv` and one `fig_headline_<condition>.png` per condition. Each figure shows exact next-state match, joint edit F1, false intervention, work reduction and proposed Stable F1 with that metric's own eligible count and numerator/denominator. These are separate questions, not a combined score; conditions may have different valid populations. Set `report_label` in the analysis config to identify the dataset and model. The CI config labels its simulated figure explicitly.
+
 ## Installation
 
 You need Python 3.11 and [uv](https://docs.astral.sh/uv/).
@@ -148,6 +150,7 @@ Conditions are only compared when they share the same scheduled examples, `em_ho
     processing_config.yaml  provenance.json
   analysis/<analysis_id>/             # analysis: a new directory per analysis
     score_table.csv  comparisons.csv  breakdown_<column>.csv  performance.csv
+    headline_metrics.csv  fig_headline_<condition>.png
     stability_diagnostics.csv  fig_stable_h2.png
     fig_jaccard_hist.png  fig_latency_hist.png
     analysis_config.yaml  provenance.json

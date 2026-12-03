@@ -13,6 +13,45 @@ PERFORMANCE_COLUMNS = [
     "status", "reason",
 ]
 
+# These are five distinct questions, not components of one composite score.
+# Keep their original populations and denominators visible in any slide export.
+HEADLINE_METRICS = (
+    ("em_h1", "Exact next state", "higher"),
+    ("edit_f1", "Joint edit F1", "higher"),
+    ("fir", "False intervention", "lower"),
+    ("work_reduction", "Work reduction", "higher"),
+    ("stable_f1_h2", "Stable edit F1 (k=2, proposed)", "higher"),
+)
+
+
+def headline_metrics(scores: pd.DataFrame) -> pd.DataFrame:
+    """Selects presentation metrics without changing their populations or scores.
+
+    Args:
+        scores: The full score table from ``score_table``.
+
+    Returns:
+        One row per condition and headline metric, including the original
+        numerator, denominator, eligible count, status, and coverage.
+
+    Raises:
+        ValueError: If a condition is missing a required metric or has duplicates.
+    """
+    rows: list[dict] = []
+    for condition_id, group in scores.groupby("condition_id", sort=False):
+        for metric, label, direction in HEADLINE_METRICS:
+            selected = group[group["metric"] == metric]
+            if len(selected) != 1:
+                raise ValueError(f"{condition_id}: expected one {metric} row, got {len(selected)}")
+            row = selected.iloc[0]
+            rows.append({"condition_id": condition_id, "metric": metric,
+                         "label": label, "direction": direction,
+                         **{column: row[column] for column in (
+                             "estimate", "n_eligible", "numerator", "denominator",
+                             "status", "reason", "scheduled", "valid", "coverage",
+                             "n_clusters", "cluster_unit")}})
+    return pd.DataFrame(rows)
+
 
 def stability_diagnostics(conditions: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Reports the metric-6 population and both edit scores on the same k=2 rows.

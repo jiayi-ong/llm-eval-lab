@@ -71,3 +71,66 @@ def write_stability_figure(
                 ha="right", va="center", fontsize=9)
     fig.tight_layout()
     fig.savefig(path, dpi=160)
+
+
+def write_headline_figure(
+    headlines: pd.DataFrame, condition_id: str, path: Path,
+    source_label: str = "Evaluation run",
+) -> None:
+    """Writes a slide-sized scorecard with each metric's own denominator.
+
+    The figure is deliberately a table, not a bar chart: its five rows use
+    different eligible populations and some have opposite directions.
+    """
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Rectangle
+
+    selected = headlines[headlines["condition_id"] == condition_id]
+    if len(selected) != 5:
+        raise ValueError(f"{condition_id}: expected five headline metrics")
+    first = selected.iloc[0]
+    fig = Figure(figsize=(11, 5.6), facecolor="white")
+    ax = fig.subplots()
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+    ax.text(0.03, 0.94, "Next-edit evaluation", size=21, weight="bold", color="#17324d")
+    ax.text(0.03, 0.875, f"{source_label}  |  {condition_id}", size=12, color="#3b5369")
+    ax.text(0.03, 0.81, f"Coverage: {int(first['valid'])}/{int(first['scheduled'])} "
+            f"valid ({first['coverage']:.1%})  |  "
+            f"{int(first['n_clusters'])} {first['cluster_unit']} clusters",
+            size=11, color="#3b5369")
+
+    descriptions = {
+        "em_h1": "exact / scheduled with next state",
+        "edit_f1": "2 × match credit / (predicted + reference blocks)",
+        "fir": "false edits / observed no-edit targets",
+        "work_reduction": "saved lines / needed lines",
+        "stable_f1_h2": "2 × stable match / (predicted + retained blocks)",
+    }
+    for i, (_, row) in enumerate(selected.iterrows()):
+        y = 0.71 - i * 0.125
+        if i % 2 == 0:
+            ax.add_patch(Rectangle((0.02, y - 0.048), 0.96, 0.112,
+                                   facecolor="#f0f5f8", edgecolor="none"))
+        value = f"{row['estimate']:.1%}" if pd.notna(row["estimate"]) else "N/A"
+        numerator = f"{row['numerator']:.2f}".rstrip("0").rstrip(".") \
+            if pd.notna(row["numerator"]) else "—"
+        denominator = f"{row['denominator']:.2f}".rstrip("0").rstrip(".") \
+            if pd.notna(row["denominator"]) else "—"
+        ax.text(0.04, y + 0.008, row["label"], size=12, weight="bold", color="#17324d")
+        ax.text(0.04, y - 0.029, f"{'↓' if row['direction'] == 'lower' else '↑'} "
+                f"better  ·  eligible n={int(row['n_eligible'])}",
+                size=9, color="#526b7b")
+        ax.text(0.53, y, value, size=17, weight="bold", color="#146285")
+        ax.text(0.68, y + 0.007, f"{numerator}/{denominator}",
+                size=11, weight="bold", color="#17324d")
+        ax.text(0.68, y - 0.027, descriptions[row["metric"]],
+                size=8.5, color="#526b7b")
+
+    ax.text(0.03, 0.062, "Each row has its own eligible population. Stable F1 uses the proposed "
+            "retention_v1 rule; confirm it before final reporting.",
+            size=9, color="#526b7b")
+    ax.text(0.03, 0.027, "Point estimates only. See headline_metrics.csv and score_table.csv "
+            "for statuses and bootstrap intervals.", size=8, color="#526b7b")
+    fig.savefig(path, dpi=160, bbox_inches="tight")
