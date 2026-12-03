@@ -71,6 +71,11 @@ def test_ok_record_has_usage_cost_and_parsed() -> None:
     status_error(anthropic.ConflictError, 409),
     anthropic.APITimeoutError(request=REQUEST),
     anthropic.APIConnectionError(request=REQUEST),
+    # An error event inside a stream (for example overloaded_error) arrives with the stream's HTTP 200 status.
+    status_error(anthropic.APIStatusError, 200),
+    # A connection that drops or stalls mid-stream raises the transport's own error, not an anthropic.APIError.
+    httpx2.RemoteProtocolError("peer closed connection without sending complete message body"),
+    httpx2.ReadTimeout("stream stalled"),
 ])
 def test_retryable_errors_become_api_error(exc: Exception) -> None:
     """Errors that persist after the SDK's own retries are recorded, not raised."""

@@ -144,3 +144,11 @@ def test_trajectory_has_no_timestamps() -> None:
     assert snapshot.is_ai_completion is True and snapshot.outcome_variant_id == "O1"
     assert trajectory.outcome_variants == (("O1", "def f():\n    return 2\n"),)
     assert trajectory.file_key.startswith("g_")
+
+
+@pytest.mark.parametrize("column", ["outcome_completion_id", "edit_completion_id"])
+def test_non_text_ids_fail_fast(tmp_path: Path, column: str) -> None:
+    """Numeric IDs would not match the text IDs in the validation flags, so loading refuses them by name."""
+    write_parquet(tmp_path, "part-0.parquet", [decode_row(**{column: 7}), decode_row(**{column: None})])
+    with pytest.raises(TypeError, match=column):
+        load_dataset(tmp_path)

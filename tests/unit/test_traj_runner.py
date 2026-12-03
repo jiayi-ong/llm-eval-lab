@@ -139,12 +139,36 @@ def test_interrupt_drains_in_flight(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 def test_second_interrupt_exits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second Ctrl+C while draining leaves at once."""
+    """A second Ctrl+C while draining ends the process at once (os._exit), instead of joining the worker threads."""
     def always_interrupted(*args: object, **kwargs: object) -> object:
         raise KeyboardInterrupt
     monkeypatch.setattr(runner, "wait", always_interrupted)
-    with pytest.raises(KeyboardInterrupt):
+    exit_codes = []
+
+    def fake_exit(code: int) -> None:
+        exit_codes.append(code)
+        raise SystemExit(code)
+    monkeypatch.setattr(runner.os, "_exit", fake_exit)
+    with pytest.raises(SystemExit):
         run([item("a")], lambda w: record(), tmp_path / "r.jsonl")
+    assert exit_codes == [130]
+
+
+def test_fatal_error_saves_calls_in_flight(tmp_path: Path) -> None:
+    """A fatal error stops new calls, saves the paid calls already running, then re-raises."""
+    started = []
+
+    def call_fn(work: WorkItem) -> dict:
+        started.append(work.group_id)
+        if work.group_id == "b":
+            raise ValueError("bad request")
+        time.sleep(0.3)
+        return record()
+    path = tmp_path / "r.jsonl"
+    with pytest.raises(ValueError, match="bad request"):
+        run([item("a"), item("b"), item("c")], call_fn, path, concurrency=2)
+    saved, _ = read_jsonl(path)
+    assert [r["group_id"] for r in saved] == ["a"] and "c" not in started
 
 
 def test_fatal_error_propagates(tmp_path: Path) -> None:

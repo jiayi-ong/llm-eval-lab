@@ -5,11 +5,17 @@ no model prose and no row-level IDs. "ok groups" are the sampled groups whose
 latest response is ok; LLM-based tables use only those, and say so through
 their denominators.
 
-Pooled shares are given two ways (design 6.3):
-- share = sum of x_g / sum of d_g over ok groups (unweighted);
-- weighted_share = sum of x_g / pi_g / sum of d_g / pi_g, where pi_g is the
-  group's inclusion probability, so strata sampled at different rates are
-  represented in proportion to the eligible population.
+Population estimates (design 6.3) appear only as weighted_share, in
+tag_frequencies and outcome_relations:
+- share = sum of x_g / sum of d_g over ok groups: a description of the sample;
+- weighted_share = sum of w_g * x_g / sum of w_g * d_g, with the response-adjusted
+  weight w_g = N_h / n_ok,h (see response_weights), so strata sampled or
+  answered at different rates count in proportion to the eligible population.
+
+The other tables (segment_sizes, reversals, the pooled formatting_rules rows,
+formatting_aspects, recommendation_actions, uncertainty) describe the
+answered sample, unweighted. They are evidence about the labels, not
+population estimates; per-stratum rows are given where the design asks for them.
 """
 import numpy as np
 import pandas as pd
@@ -62,8 +68,28 @@ def coverage(groups: pd.DataFrame, latest: dict[str, dict]) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
+def response_weights(groups: pd.DataFrame, ok: set[str]) -> dict[str, float]:
+    """Weight of each ok group: w_g = N_h / n_ok,h for the group's stratum h.
+
+    N_h is the number of eligible groups in the stratum, and n_ok,h the number
+    of its sampled groups whose latest response is ok. Without non-response
+    this is exactly 1 / pi_h = N_h / n_h. With non-response it assumes that,
+    within a stratum, the answered groups are a random subset of the sampled
+    ones (missing at random within strata), the usual weighting-class
+    adjustment. Plain 1 / pi_h would instead make a stratum with failed calls
+    stand for fewer groups than it has.
+    """
+    n_eligible = groups[groups["eligible"].astype(bool)].groupby("stratum").size()
+    answered = groups[groups["group_id"].isin(ok)]
+    n_ok = answered.groupby("stratum").size()
+    return {g: float(n_eligible[s] / n_ok[s]) for g, s in zip(answered["group_id"], answered["stratum"])}
+
+
 def segment_sizes(segments: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
-    """Distributions of phases per trajectory (ok groups, including those with none) and snapshots per phase."""
+    """Distributions of phases per trajectory (ok groups, including those with none) and snapshots per phase.
+
+    Sample counts, unweighted.
+    """
     per_group = segments[segments["group_id"].isin(ok)].groupby("group_id").size()
     phases = pd.Series([int(per_group.get(g, 0)) for g in sorted(ok)], dtype=int)
     sizes = segments.loc[segments["group_id"].isin(ok), "n_snapshots"].astype(int)
@@ -83,7 +109,8 @@ def tag_frequencies(annotations: pd.DataFrame, transitions: pd.DataFrame, snapsh
       scope), outcome variants (outcome_variant scope), or 1 if the group has
       the tag at all (group scope);
     - d_g is the group's transitions, its outcome variants, or 1.
-    The weighted share is given on the pooled ("all") rows only.
+    The weighted share (response-adjusted weights) is given on the pooled ("all")
+    rows only; within one stratum all weights are equal, so it equals share.
     """
     columns = ["scope", "tag_kind", "tag", "stratum", "n_assigned", "denominator", "share", "weighted_share"]
     mine = annotations[annotations["group_id"].isin(ok)]
@@ -91,6 +118,7 @@ def tag_frequencies(annotations: pd.DataFrame, transitions: pd.DataFrame, snapsh
     n_transitions = transitions[transitions["group_id"].isin(ok)].groupby("group_id").size()
     n_variants = snapshots.dropna(subset=["outcome_variant_id"]).groupby("group_id")["outcome_variant_id"].nunique()
     denominators = {"transition": n_transitions, "outcome_variant": n_variants}
+    w = response_weights(groups, ok)
     records = []
     for (scope, kind, tag), rows in mine.groupby(["scope", "tag_kind", "tag"], sort=True):
         targets = rows.groupby("group_id")["target_ref"].nunique()
@@ -103,15 +131,17 @@ def tag_frequencies(annotations: pd.DataFrame, transitions: pd.DataFrame, snapsh
             sum_x, sum_d = sum(x[g] for g in members), sum(d[g] for g in members)
             weighted = float("nan")
             if stratum == ALL:
-                pi = ok_groups["inclusion_prob"]
-                weighted = _share(sum(x[g] / pi[g] for g in members), sum(d[g] / pi[g] for g in members))
+                weighted = _share(sum(x[g] * w[g] for g in members), sum(d[g] * w[g] for g in members))
             records.append({"scope": scope, "tag_kind": kind, "tag": tag, "stratum": stratum, "n_assigned": sum_x,
                             "denominator": sum_d, "share": _share(sum_x, sum_d), "weighted_share": weighted})
     return pd.DataFrame(records, columns=columns)
 
 
 def reversals(links: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
-    """Distribution of rollback and context_return links per ok trajectory, counting trajectories with none."""
+    """Distribution of rollback and context_return links per ok trajectory, counting trajectories with none.
+
+    Sample counts, unweighted.
+    """
     non_adjacent = links[(links["link_type"] == "non_adjacent") & links["group_id"].isin(ok)]
     records = []
     for kind in ("rollback", "context_return"):
@@ -158,6 +188,7 @@ def formatting_rules(transitions: pd.DataFrame, annotations: pd.DataFrame, group
 
     Population: transitions of ok groups with line_work > 0. For each rule and
     stratum (and pooled), the counts of both / rule only / LLM only / neither.
+    These are sample counts; the pooled row is unweighted.
     """
     columns = ["rule", "stratum", "n_transitions", "both", "rule_only", "llm_only", "neither"]
     changed = transitions[transitions["group_id"].isin(ok) & (transitions["line_work"] > 0)]
@@ -190,25 +221,36 @@ def formatting_aspects(annotations: pd.DataFrame, transitions: pd.DataFrame, ok:
                          for a, n in counts.items()], columns=["aspect", "n_assigned", "n_transitions_with_change"])
 
 
-def outcome_relations(annotations: pd.DataFrame, snapshots: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
+def outcome_relations(annotations: pd.DataFrame, snapshots: pd.DataFrame, groups: pd.DataFrame,
+                      ok: set[str]) -> pd.DataFrame:
     """Counts of each provisional outcome relation, out of the outcome variants of ok groups.
 
     The "no_entry" row counts outcome variants the model gave no entry for.
+    share is the sample share; weighted_share uses the response-adjusted
+    weights, with x_g = the group's variants carrying the relation and d_g =
+    the group's variants (see the module docstring).
     """
+    columns = ["provisional_relation", "n", "denominator", "share", "weighted_share"]
     variants = snapshots[snapshots["group_id"].isin(ok)].dropna(subset=["outcome_variant_id"])
     all_variants = set(zip(variants["group_id"], variants["outcome_variant_id"]))
     rows = annotations[(annotations["tag_kind"] == "outcome_relation") & annotations["group_id"].isin(ok)]
-    denominator = len(all_variants)
-    records = [{"provisional_relation": tag, "n": int(n), "denominator": denominator, "share": _share(n, denominator)}
-               for tag, n in rows.groupby("tag").size().items()]
-    missing = len(all_variants - set(zip(rows["group_id"], rows["target_ref"])))
-    records.append({"provisional_relation": "no_entry", "n": missing, "denominator": denominator,
-                    "share": _share(missing, denominator)})
-    return pd.DataFrame(records, columns=["provisional_relation", "n", "denominator", "share"])
+    w = response_weights(groups, ok)
+    d = variants.groupby("group_id")["outcome_variant_id"].nunique()
+    weighted_denominator = sum(w[g] * n for g, n in d.items())
+    labelled = {tag: set(zip(part["group_id"], part["target_ref"])) for tag, part in rows.groupby("tag")}
+    labelled["no_entry"] = all_variants - set(zip(rows["group_id"], rows["target_ref"]))
+    records = []
+    for tag, pairs in labelled.items():
+        # n counts distinct outcome variants, so a variant listed twice with one relation counts once.
+        pairs = pairs & all_variants
+        records.append({"provisional_relation": tag, "n": len(pairs), "denominator": len(all_variants),
+                        "share": _share(len(pairs), len(all_variants)),
+                        "weighted_share": _share(sum(w[g] for g, _ in pairs), weighted_denominator)})
+    return pd.DataFrame(records, columns=columns)
 
 
 def recommendation_actions(recommendations: pd.DataFrame, ok: set[str]) -> pd.DataFrame:
-    """Counts of each provisional action, and how many ok groups received it."""
+    """Counts of each provisional action, and how many ok groups received it. Sample counts, unweighted."""
     rows = recommendations[recommendations["group_id"].isin(ok)]
     records = [{"provisional_action": action, "n_recommendations": len(part),
                 "n_groups_with_action": part["group_id"].nunique(), "denominator_groups": len(ok)}
@@ -218,7 +260,10 @@ def recommendation_actions(recommendations: pd.DataFrame, ok: set[str]) -> pd.Da
 
 
 def uncertainty(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Shares of each confidence level per LLM table, plus the share of "uncertain" behavior tags."""
+    """Shares of each confidence level per LLM table, plus the share of "uncertain" behavior tags.
+
+    Shares of table rows in the answered sample, unweighted.
+    """
     records = []
     for name, frame in tables.items():
         counts = frame["confidence"].value_counts()

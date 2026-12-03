@@ -21,7 +21,7 @@ import yaml
 
 from nep_eval.provenance import REPO_DIR
 from nep_eval.store import read_jsonl
-from nep_traj_analysis import prompts
+from nep_traj_analysis import prompts, run_files
 from nep_traj_analysis.config import TrajectoryAnalysisConfig, load_analysis_config
 from nep_traj_analysis.run_files import (
     LOGGER_NAME, assert_aggregate_only, file_key, read_csv, read_metadata, run_paths,
@@ -252,3 +252,16 @@ def test_synthesize_with_no_ok_groups_makes_no_call(cfg: TrajectoryAnalysisConfi
     assert "unknown: no valid synthesis response (status not attempted)" in results["report"]
     assert not (paths.raw_dir / "synthesis_responses.jsonl").exists()
     assert read_metadata(paths)["stages"]["synthesize"]["status"] == "not attempted"
+
+
+def test_metadata_records_dataset_dir_as_configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A relative dataset_dir is stored as written, not as the resolved local absolute path."""
+    monkeypatch.setattr(run_files, "REPO_DIR", tmp_path)
+    raw = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+    raw.update(run_id="rel_run", dataset_dir="data", output_root="out", results_root="results")
+    raw["sampling"].update(coverage_ratio=1.0, min_per_stratum=0)
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    write_fixture(tmp_path / "data")
+    paths = run_prepare(load_analysis_config(tmp_path / "config.yaml"))
+    assert paths.results_dir == tmp_path / "results" / "rel_run"
+    assert read_metadata(paths)["dataset"]["dir"] == "data"

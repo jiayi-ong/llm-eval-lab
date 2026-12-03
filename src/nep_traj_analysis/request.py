@@ -14,6 +14,7 @@ import time
 from datetime import datetime, timezone
 
 import anthropic
+import httpx2  # anthropic's HTTP transport; its errors can escape the SDK mid-stream
 
 from nep_traj_analysis.config import LlmConfig, Prices
 from nep_traj_analysis.prompts import PromptSpec
@@ -73,12 +74,21 @@ def cost_usd(usage: dict, prices: Prices) -> float:
     ) / 1e6
 
 
-def is_retryable(exc: anthropic.APIError) -> bool:
-    """True for connection errors (including timeouts) and status 408, 409, 429 or >= 500."""
-    if isinstance(exc, anthropic.APIConnectionError):
+def is_retryable(exc: Exception) -> bool:
+    """True for transient failures that should become api_error records instead of stopping the run.
+
+    - Connection errors and timeouts, from the SDK or from the transport. A
+      connection that drops or stalls mid-stream raises httpx2.TransportError,
+      which the SDK does not wrap.
+    - Status 408, 409, 429 or >= 500.
+    - An error event inside a stream (for example overloaded_error). The SDK
+      raises it with the stream's own HTTP status, which is below 400 because
+      the request itself had succeeded.
+    """
+    if isinstance(exc, (anthropic.APIConnectionError, httpx2.TransportError)):
         return True
     if isinstance(exc, anthropic.APIStatusError):
-        return exc.status_code in _RETRYABLE_STATUS or exc.status_code >= 500
+        return exc.status_code < 400 or exc.status_code in _RETRYABLE_STATUS or exc.status_code >= 500
     return False
 
 
@@ -112,7 +122,7 @@ def call_model(client: object, params: dict, prices: Prices) -> dict:
     try:
         with client.messages.stream(**params) as stream:
             message = stream.get_final_message()
-    except anthropic.APIError as exc:
+    except (anthropic.APIError, httpx2.TransportError) as exc:
         if not is_retryable(exc):
             raise
         record.update(

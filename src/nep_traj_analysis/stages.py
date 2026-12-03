@@ -80,6 +80,9 @@ def run_prepare(config: TrajectoryAnalysisConfig) -> RunPaths:
     step = _Step(log)
 
     df, dataset = load_dataset(resolve(config.dataset_dir))
+    # The metadata is committable, so it records the folder as configured (usually relative to the
+    # repository), not the resolved absolute path, which would carry the local user name.
+    dataset = {**dataset, "dir": config.dataset_dir}
     df, reprs = add_parsed_columns(df)
     profile = column_profile(df, reprs)
     assert_aggregate_only(profile, "columns")
@@ -273,7 +276,7 @@ def _statistics(paths: RunPaths, groups: pd.DataFrame, records: list[dict]) -> d
         "boundary_features": boundary_features(transitions, tables["links"], ok),
         "formatting_rules": formatting_rules(transitions, tables["annotations"], groups, ok),
         "formatting_aspects": formatting_aspects(tables["annotations"], transitions, ok),
-        "outcome_relations": outcome_relations(tables["annotations"], snapshots, ok),
+        "outcome_relations": outcome_relations(tables["annotations"], snapshots, groups, ok),
         "recommendation_actions": recommendation_actions(tables["recommendations"], ok),
         "uncertainty": uncertainty(tables),
         "cost_summary": cost_summary(records),

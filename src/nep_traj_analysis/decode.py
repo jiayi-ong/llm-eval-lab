@@ -18,6 +18,7 @@ import pandas as pd
 from nep_traj_analysis.run_files import file_key
 
 # The DECODE fields, in the order of the analysis spec's field table.
+ID_COLUMNS = ("outcome_completion_id", "edit_completion_id")
 REQUIRED_COLUMNS = (
     "outcome_completion_id", "edit_completion_id",
     "edit_timestamp", "outcome_timestamp", "is_outcome",
@@ -90,6 +91,7 @@ def load_dataset(dataset_dir: Path) -> tuple[pd.DataFrame, dict]:
     Raises:
         FileNotFoundError: If the folder has no Parquet files.
         ValueError: If a file lacks a required column.
+        TypeError: If an ID column holds non-text values (nulls are allowed and flagged later).
     """
     paths = sorted(dataset_dir.glob("*.parquet"), key=lambda p: p.name)
     if not paths:
@@ -104,13 +106,22 @@ def load_dataset(dataset_dir: Path) -> tuple[pd.DataFrame, dict]:
         frame["source_row"] = np.arange(len(frame))
         frames.append(frame)
         files.append({"name": path.name, "sha256": _sha256_file(path), "rows": len(frame)})
-    listing = "".join(f"{f['name']}:{f['sha256']}\n" for f in files)
+    df = pd.concat(frames, ignore_index=True)
+    # IDs are compared as text everywhere downstream (validation flags store str(id)). A numeric ID column
+    # would silently miss its own validation errors, so it is refused here instead of being converted.
+    for column in ID_COLUMNS:
+        values = df[column].dropna()
+        non_text = values[[not isinstance(v, str) for v in values]]
+        if len(non_text):
+            raise TypeError(f"{column} must hold text IDs (or nulls); found {len(non_text):,} values of type "
+                            f"{type(non_text.iloc[0]).__name__} (column dtype {df[column].dtype})")
+    listing ="".join(f"{f['name']}:{f['sha256']}\n" for f in files)
     dataset = {
         "dir": str(dataset_dir),
         "version": hashlib.sha256(listing.encode("utf-8")).hexdigest(),
         "files": files,
     }
-    return pd.concat(frames, ignore_index=True), dataset
+    return df, dataset
 
 
 def _value_kind(value: object) -> str:

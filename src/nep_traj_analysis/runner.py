@@ -8,6 +8,7 @@ Statuses ok, invalid_output, max_tokens and refusal are final and never
 redone. api_error is retried in a later attempt while attempt_index < max_attempts.
 """
 import logging
+import os
 import time
 from collections import deque
 from collections.abc import Callable
@@ -100,8 +101,13 @@ def run_calls(items: list[WorkItem], call_fn: Callable[[WorkItem], dict], respon
     - The running cost includes earlier sessions; once it reaches max_cost_usd,
       no new call starts, and calls in flight finish and are saved.
     - The first Ctrl+C stops new submissions and saves the calls in flight,
-      which are already paid for. A second Ctrl+C leaves at once.
-    - An exception from call_fn (a fatal API error) stops the run.
+      which are already paid for. A second Ctrl+C ends the process at once
+      with exit code 130; the calls still in flight are lost and are retried
+      on the next run.
+    - An exception from call_fn (a fatal API error) stops new submissions;
+      the calls in flight are saved, and then the first such exception is
+      re-raised. Python would wait for those calls at exit anyway, so
+      saving them costs no extra time.
 
     Args:
         items: One work item per sampled group.
@@ -126,13 +132,22 @@ def run_calls(items: list[WorkItem], call_fn: Callable[[WorkItem], dict], respon
     pending = deque(plan)
     in_flight: dict[Future, tuple[WorkItem, int, float]] = {}
     state = {"done": 0, "ok": 0, "cost": 0.0, "total": total_cost}
+    fatal: list[BaseException] = []  # the first exception from call_fn, re-raised after the drain
     started = time.monotonic()
 
     def save(future: Future) -> None:
-        """Appends one finished call; re-raises a fatal error from the call."""
+        """Appends one finished call; a fatal error from the call is kept and stops new submissions."""
         work, attempt, _ = in_flight.pop(future)
+        try:
+            result = future.result()
+        except Exception as exc:
+            if not fatal:
+                log.error(f"fatal error for {work.params.get('_file_key')}: {exc!r}; no new calls; "
+                          f"saving {len(in_flight)} calls in flight")
+            fatal.append(exc)
+            return
         rec = {"group_id": work.group_id, "attempt_index": attempt, "session_id": session_id,
-               "file_key": work.params.get("_file_key"), **future.result()}
+               "file_key": work.params.get("_file_key"), **result}
         append_records(responses_path, [rec])
         state["done"] += 1
         state["ok"] += rec["status"] == "ok"
@@ -158,8 +173,8 @@ def run_calls(items: list[WorkItem], call_fn: Callable[[WorkItem], dict], respon
     executor = ThreadPoolExecutor(max_workers=concurrency)
     try:
         try:
-            while in_flight or (pending and stopped_by is None):
-                while pending and len(in_flight) < concurrency and stopped_by is None:
+            while in_flight or (pending and stopped_by is None and not fatal):
+                while pending and len(in_flight) < concurrency and stopped_by is None and not fatal:
                     if state["total"] >= max_cost_usd:
                         stopped_by = "cost_cap"
                         log.warning(f"cost cap ${max_cost_usd:.2f} reached: no new calls; {len(pending)} not started")
@@ -172,8 +187,18 @@ def run_calls(items: list[WorkItem], call_fn: Callable[[WorkItem], dict], respon
             stopped_by = "interrupt"
             log.warning(f"interrupted: no new calls; saving {len(in_flight)} calls in flight "
                         "(press Ctrl+C again to exit now and lose them)")
-            while in_flight:
-                wait_and_save()
+            try:
+                while in_flight:
+                    wait_and_save()
+            except KeyboardInterrupt:
+                log.warning(f"second Ctrl+C: exiting now; {len(in_flight)} calls in flight are lost "
+                            "and will be retried on the next run")
+                for handler in log.handlers:
+                    handler.flush()
+                # A normal exit would join the worker threads and wait for every call in flight.
+                os._exit(130)
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
+    if fatal:
+        raise fatal[0]
     return {"calls": state["done"], "cost_usd": state["cost"], "stopped_by": stopped_by}

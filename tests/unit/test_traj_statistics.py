@@ -83,6 +83,18 @@ def test_weighted_share() -> None:
     assert per_stratum.share == 0.0 and math.isnan(per_stratum.weighted_share)
 
 
+def test_weighted_share_adjusts_for_nonresponse() -> None:
+    """[2,4): 3 eligible, all sampled (pi = 1), only g1 answered, so g1 stands for 3 groups (w = N_h / n_ok,h = 3).
+    [4,9): g2, w = 1. Weighted share = (1 * 3) / (2 * 3 + 4 * 1) = 0.3; plain 1/pi would give 1/6."""
+    groups = pd.DataFrame([
+        {"group_id": g, "stratum": s, "drop_reason": "", "eligible": True, "sampled": True, "inclusion_prob": 1.0}
+        for g, s in (("g1", "[2,4)"), ("g3", "[2,4)"), ("g6", "[2,4)"), ("g2", "[4,9)"))])
+    annotations = llm_rows("annotations", [
+        {"group_id": "g1", "scope": "transition", "target_ref": "T1", "tag": "refactor", "tag_kind": "behavior"}])
+    row = tag_frequencies(annotations, transitions(), snapshots(), groups, OK).query("stratum == 'all'").iloc[0]
+    assert row.share == pytest.approx(1 / 6) and row.weighted_share == pytest.approx(0.3)
+
+
 def test_tag_frequencies_denominators_by_scope() -> None:
     """Group scope counts groups once; outcome scope divides by outcome variants (g1: 2, g2: 1)."""
     annotations = llm_rows("annotations", [
@@ -159,9 +171,13 @@ def test_outcome_relations_with_no_entry() -> None:
     annotations = llm_rows("annotations", [
         {"group_id": "g1", "target_ref": "O1", "tag": "matches_final", "tag_kind": "outcome_relation"},
         {"group_id": "g2", "target_ref": "O1", "tag": "other", "tag_kind": "outcome_relation"}])
-    o = outcome_relations(annotations, snapshots(), OK).set_index("provisional_relation")
+    o = outcome_relations(annotations, snapshots(), GROUPS, OK).set_index("provisional_relation")
     assert (o.loc["matches_final", "n"], o.loc["matches_final", "denominator"]) == (1, 3)
     assert o.loc["no_entry", "n"] == 1 and o.loc["other", "share"] == pytest.approx(1 / 3)
+    # Weights: g1 w = 2 (1 of 2 eligible in [2,4) answered), g2 w = 1; g1 has 2 variants, g2 has 1.
+    assert o.loc["matches_final", "weighted_share"] == pytest.approx(2 / 5)
+    assert o.loc["no_entry", "weighted_share"] == pytest.approx(2 / 5)
+    assert o.loc["other", "weighted_share"] == pytest.approx(1 / 5)
 
 
 def test_recommendation_actions() -> None:
@@ -205,7 +221,7 @@ def test_statistics_with_no_ok_groups() -> None:
         reversals(tables["links"], none), boundary_features(transitions(), tables["links"], none),
         formatting_rules(transitions(), tables["annotations"], GROUPS, none),
         formatting_aspects(tables["annotations"], transitions(), none),
-        outcome_relations(tables["annotations"], snapshots(), none),
+        outcome_relations(tables["annotations"], snapshots(), GROUPS, none),
         recommendation_actions(tables["recommendations"], none), uncertainty(tables), cost_summary([]),
     ]
     assert all(isinstance(r, pd.DataFrame) and len(r.columns) > 0 for r in results)
