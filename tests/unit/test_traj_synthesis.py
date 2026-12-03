@@ -10,7 +10,8 @@ from nep_traj_analysis.prompts import load_prompt
 from nep_traj_analysis.run_files import write_csv, write_text
 from nep_traj_analysis.statistics import STATISTICS_TABLES
 from nep_traj_analysis.synthesis import (
-    REPORT_TABLES, SYNTHESIS_FIELDS, load_run_results, render_cross_report, render_synthesis, trajectory_summaries,
+    REPORT_TABLES, SYNTHESIS_FIELDS, load_run_results, render_cross_report, render_synthesis, report_section,
+    trajectory_summaries,
 )
 from traj_helpers import fake_synthesis_response
 
@@ -125,3 +126,16 @@ def test_load_run_results(tmp_path: Path) -> None:
     (tmp_path / "uncertainty.csv").unlink()
     with pytest.raises(FileNotFoundError, match="uncertainty.csv"):
         load_run_results(tmp_path)
+
+
+def test_report_section() -> None:
+    """A section runs from its heading to the next heading of the same or a higher level."""
+    text = render_cross_report(META, stats(), {"status": "ok", "parsed": fake_synthesis_response(["g1"])},
+                               {"g1": "g_aaa"})
+    labels = report_section(text, "### Proposed outcome-relation labels")
+    assert labels.startswith("### Proposed outcome-relation labels") and "matches_final" in labels
+    assert "flag_only" not in labels
+    whole = report_section(text, "## LLM interpretation (synthesis_v1)")
+    assert "### Patterns" in whole and "### Trajectories to review" in whole and "## Statistics" not in whole
+    with pytest.raises(KeyError, match="### Nope"):
+        report_section(text, "### Nope")

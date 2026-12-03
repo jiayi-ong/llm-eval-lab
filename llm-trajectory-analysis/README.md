@@ -1,0 +1,72 @@
+# LLM-assisted trajectory analysis
+
+This area runs the trajectory analysis of [`docs/llm-assisted-trajectory-analysis.md`](../docs/llm-assisted-trajectory-analysis.md) on raw DECODE data. Deterministic code validates, samples and measures the trajectories, and Claude labels a stratified sample of them. The results inform the formatting-normalization rule, the outcome-relation labels and the recommendation actions. The design is [`docs/superpowers/specs/2026-12-02-llm-trajectory-analysis-design.md`](../docs/superpowers/specs/2026-12-02-llm-trajectory-analysis-design.md). Code comments cite its sections as "design N".
+
+## Layout
+
+| Location | Contents |
+|---|---|
+| `configs/` | Run configs. `example.yaml` is the commented template. |
+| `scripts/run.py` | The only entry point. It runs one stage of one run. |
+| `notebooks/run_report.ipynb` | Report template. It reads only `results/<run_id>/`. |
+| `results/<run_id>/` | Aggregate tables, run metadata and the cross-trajectory report. These can be committed. |
+| `findings/<run_id>.md` | The researcher's interpretation of a run. |
+| `../src/nep_traj_analysis/` | The package: decoding, validation, sampling, measures, prompts, requests, statistics and stages. |
+| `../outputs/llm-trajectory-analysis/<run_id>/` | Raw run outputs: row-level, code-bearing and large files. This folder is gitignored and is never committed. |
+
+## Setup
+
+```
+uv sync --extra test --extra llm
+```
+
+The `llm` extra installs the `anthropic` SDK. The SDK finds credentials either in the `ANTHROPIC_API_KEY` environment variable or in a profile created with `ant auth login`, and it works the same way on Windows and macOS. Only `annotate` and `synthesize` call the API; `prepare` needs no credentials.
+
+## Running a run
+
+Copy `configs/example.yaml`, give it a new `run_id` and a description, and check `dataset_dir`. Then run the three stages in order. Each command is the same on Windows and macOS, and works from any folder in the repository:
+
+```
+uv run python llm-trajectory-analysis/scripts/run.py --config llm-trajectory-analysis/configs/example.yaml --stage prepare
+uv run python llm-trajectory-analysis/scripts/run.py --config llm-trajectory-analysis/configs/example.yaml --stage annotate
+uv run python llm-trajectory-analysis/scripts/run.py --config llm-trajectory-analysis/configs/example.yaml --stage synthesize
+```
+
+Read a few files in `prompts/` after `prepare`, before you spend money on `annotate`. They are exactly what is sent to the model.
+
+| Stage | API calls | Writes to the raw folder | Writes to the results folder |
+|---|---|---|---|
+| `prepare` | none | `columns.csv`, `validation_flags.csv`, `groups.csv`, `snapshots.csv`, `transitions.csv`, `prompts/<file_key>.txt`, `run.log` | `columns.csv`, `validation_summary.csv`, `run_metadata.yaml` |
+| `annotate` | one per sampled trajectory | `responses.jsonl`, the five `llm_*.csv` tables, `reports/<file_key>.md` | the `annotate` section of `run_metadata.yaml` |
+| `synthesize` | one | `synthesis_prompt.txt`, `synthesis_responses.jsonl` | the aggregate tables, `cross_trajectory_report.md` |
+
+`run_metadata.yaml` is written to both folders. It holds the full config, the git commit, the dataset checksums, the rule and prompt versions, and a summary of each stage.
+
+Running `prepare` alone with `coverage_ratio: 1.0` gives the deterministic tables for every eligible trajectory at no cost.
+
+## Resuming and stopping
+
+- **Re-run `annotate` to resume.** It calls only the trajectories without a final answer. A trajectory with an `invalid_output`, `refusal` or `max_tokens` answer is not called again; one with only `api_error` attempts is retried, up to `max_attempts` attempts in total. The LLM tables and the reports are rebuilt from `responses.jsonl` after each session.
+- **Resuming checks the config and prompts.** The config must be unchanged, except for `description`, `llm.concurrency`, `llm.max_cost_usd` and `llm.progress_interval_s`. The prompt files must also be unchanged.
+- **Ctrl+C.** The first Ctrl+C stops new calls and waits for the calls already in flight, which are saved. A second Ctrl+C exits at once; calls still in flight are lost, but they are retried on the next run.
+- **Cost cap.** `annotate` stops starting new calls once the run's total cost reaches `llm.max_cost_usd`.
+- **Stages never overwrite their outputs.** `prepare` refuses to run in a folder that already holds a prepared run. `synthesize` refuses if the report exists. To redo it, delete `cross_trajectory_report.md`. A saved synthesis answer is reused if its input is unchanged.
+
+## Prompt versions
+
+Prompts live in `src/nep_traj_analysis/prompts/<name>/`. **Never edit a released prompt folder.** To change a prompt, copy the folder to a new name, such as `trajectory_v2`, edit the copy, and point a new run's config at it. Each run records the hash of each prompt, and `annotate` and `synthesize` refuse to continue if a prompt changed after `prepare`.
+
+## What may be committed
+
+- `results/<run_id>/`: aggregate tables, run metadata and the cross-trajectory report. A check at write time refuses any table with code, model rationales or row-level IDs. **Review `cross_trajectory_report.md` before committing it.** It contains model prose: the prompt forbids quoting code, but nothing guarantees that.
+- `notebooks/<run_id>_report.ipynb`: an executed copy of the report template. Its outputs are aggregate-only, because it reads only the results folder.
+- `findings/<run_id>.md`: the researcher's interpretation.
+
+Never commit the raw folder, data, credentials or the per-trajectory reports, which contain code-derived prose. A scratch run's results folder can simply be deleted.
+
+## Keeping a run
+
+1. Run the three stages.
+2. Copy `notebooks/run_report.ipynb` to `notebooks/<run_id>_report.ipynb`, set `RUN_ID`, and run it.
+3. Write `findings/<run_id>.md` using the five sections of [`eda/README.md`](../eda/README.md#findings-files): question, data read, observations, interpretation, and implications for data engineering. This keeps observation separate from interpretation.
+4. Review `results/<run_id>/cross_trajectory_report.md`, then commit the results folder, the notebook copy and the findings file.

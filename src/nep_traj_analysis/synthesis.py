@@ -145,6 +145,30 @@ def render_cross_report(metadata: dict, stats: dict[str, pd.DataFrame], record: 
     return "\n".join(lines)
 
 
+def report_section(report: str, heading: str) -> str:
+    """Returns one section of a Markdown report, from its heading line to the next heading of the same or higher level.
+
+    Args:
+        report: The report text.
+        heading: The exact heading line, for example "### Patterns".
+
+    Raises:
+        KeyError: If the heading is not in the report.
+    """
+    lines = report.split("\n")
+    if heading not in lines:
+        raise KeyError(f"heading {heading!r} not found in the report")
+    start = lines.index(heading)
+    level = len(heading) - len(heading.lstrip("#"))
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        hashes = len(lines[i]) - len(lines[i].lstrip("#"))
+        if 0 < hashes <= level and lines[i][hashes:hashes + 1] == " ":
+            end = i
+            break
+    return "\n".join(lines[start:end]).rstrip() + "\n"
+
+
 def load_run_results(results_dir: Path) -> dict:
     """Loads a run's committed results: metadata, every aggregate table and the cross-trajectory report.
 

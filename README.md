@@ -163,12 +163,14 @@ src/nep_eval/          # reusable, tested logic
   scoring/             # status resolution, per-example rows, output tables
   analysis/            # loading and checks, bootstrap, scores, comparisons, tables, figures
 src/nep_data/          # placeholder: stable data-transformation package
+src/nep_traj_analysis/  # package of llm-trajectory-analysis/
 notebooks/             # one notebook per stage (orchestration only)
 configs/               # example configs for real runs; ci/ configs for the fixture
 tests/                 # unit/, integration/, fixtures/ with hand-derived expected scores
 docs/                  # project context, iteration 1 design spec and plans
 eda/                   # EDA and validation of raw coding sequences: notebooks/, findings/, results/
 data_engineering/      # preprocessing studies (notebooks/, findings/, results/), pipeline configs/ and scripts/
+llm-trajectory-analysis/  # LLM-assisted trajectory analysis of raw DECODE data: configs/, scripts/, notebooks/, results/, findings/
 data/                  # gitignored: raw/ and processed/ data, never committed
 scripts/               # reserved for later work
 ```
@@ -201,6 +203,8 @@ The end-to-end test (`tests/integration/test_pipeline.py`) runs inference, scori
 
 - [`docs/project-context.md`](docs/project-context.md): research goals, requirements and metric definitions.
 - [`docs/superpowers/specs/2026-11-29-nep-eval-iteration1-design.md`](docs/superpowers/specs/2026-11-29-nep-eval-iteration1-design.md): the iteration 1 design. Code comments cite its sections as "spec N".
+- [`docs/llm-assisted-trajectory-analysis.md`](docs/llm-assisted-trajectory-analysis.md): the LLM-assisted trajectory analysis spec.
+- [`docs/superpowers/specs/2026-12-02-llm-trajectory-analysis-design.md`](docs/superpowers/specs/2026-12-02-llm-trajectory-analysis-design.md): its design. Code in `src/nep_traj_analysis/` cites its sections as "design N". Running it: [`llm-trajectory-analysis/README.md`](llm-trajectory-analysis/README.md).
 - [`docs/superpowers/plans/`](docs/superpowers/plans/): implementation and restructure records.
 
 ## Contributing
