@@ -20,7 +20,19 @@ This area runs the trajectory analysis of [`docs/llm-assisted-trajectory-analysi
 uv sync --extra test --extra llm
 ```
 
-The `llm` extra installs the `anthropic` SDK. The SDK finds credentials either in the `ANTHROPIC_API_KEY` environment variable or in a profile created with `ant auth login`, and it works the same way on Windows and macOS. Only `annotate` and `synthesize` call the API; `prepare` needs no credentials.
+The `llm` extra installs the `anthropic` SDK and `python-dotenv`. Only `annotate` and `synthesize` call the API; `prepare` needs no credentials.
+
+**Credentials.** Put your API key in a `.env` file at the repository root (not in this folder):
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+- `.env` is gitignored. Never put the key in a config file or anything committed.
+- Before `annotate` and `synthesize`, `scripts/run.py` adds the file's variables to the environment and logs their names, never their values.
+- A variable already set in your environment wins over the file. To use the file's key, unset the environment one.
+- Without `.env`, set `ANTHROPIC_API_KEY` in the environment instead, or use a saved SDK profile.
+- If no credentials are found, the stage stops before making any call.
 
 ## Running a run
 

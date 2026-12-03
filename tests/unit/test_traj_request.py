@@ -1,4 +1,6 @@
 """Tests for request parameters, statuses, errors and cost (design 6.8)."""
+from pathlib import Path
+
 import anthropic
 import httpx2
 import pytest
@@ -6,7 +8,9 @@ import pytest
 from nep_eval.provenance import REPO_DIR
 from nep_traj_analysis.config import Prices, load_analysis_config
 from nep_traj_analysis.prompts import load_prompt
-from nep_traj_analysis.request import RECORD_KEYS, build_params, call_model, cost_usd, is_retryable
+from nep_traj_analysis.request import (
+    RECORD_KEYS, MissingCredentialsError, build_params, call_model, cost_usd, is_retryable, make_client,
+)
 from traj_helpers import FakeClient, final
 
 EXAMPLE = REPO_DIR / "llm-trajectory-analysis" / "configs" / "example.yaml"
@@ -95,3 +99,30 @@ def test_config_errors_stop_the_run(cls: type, status: int) -> None:
     assert not is_retryable(exc)
     with pytest.raises(cls):
         call_model(FakeClient(raises=exc), {}, PRICES)
+
+
+CREDENTIAL_VARIABLES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_CONFIG_DIR",
+                        "ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_FEDERATION_RULE_ID",
+                        "ANTHROPIC_ORGANIZATION_ID")
+
+
+def isolate_credentials(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    """Removes every credential source the SDK reads, including the on-disk profile folder."""
+    for name in CREDENTIAL_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    for name in ("APPDATA", "HOME", "USERPROFILE"):   # where the SDK looks for a saved profile
+        monkeypatch.setenv(name, str(home))
+
+
+def test_make_client_without_credentials_fails_fast(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """With no key, token or profile, the client is refused before any call, with a message saying what to set."""
+    isolate_credentials(monkeypatch, tmp_path)
+    with pytest.raises(MissingCredentialsError, match=r"ANTHROPIC_API_KEY.*\.env"):
+        make_client(load_analysis_config(EXAMPLE).llm)
+
+
+def test_make_client_uses_api_key(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """An API key in the environment is picked up."""
+    isolate_credentials(monkeypatch, tmp_path)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    assert make_client(load_analysis_config(EXAMPLE).llm).api_key == "sk-ant-test"

@@ -12,6 +12,7 @@ import dataclasses
 import importlib.util
 import json
 import logging
+import os
 import re
 from pathlib import Path
 
@@ -178,12 +179,18 @@ def test_invalid_refs_recorded_not_resampled(cfg: TrajectoryAnalysisConfig) -> N
     assert "unknown: no valid LLM response (status invalid_output)" in report
 
 
-def test_cli_prepare(tmp_path: Path) -> None:
-    """The script runs a stage from a config path and writes the run log."""
-    make_config(tmp_path)
+def load_script() -> object:
+    """Imports scripts/run.py as a module."""
     spec = importlib.util.spec_from_file_location("traj_run_script", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_cli_prepare(tmp_path: Path) -> None:
+    """The script runs a stage from a config path and writes the run log."""
+    make_config(tmp_path)
+    module = load_script()
     try:
         assert module.main(["--config", str(tmp_path / "config.yaml"), "--stage", "prepare"]) == 0
     finally:
@@ -265,3 +272,18 @@ def test_metadata_records_dataset_dir_as_configured(tmp_path: Path, monkeypatch:
     paths = run_prepare(load_analysis_config(tmp_path / "config.yaml"))
     assert paths.results_dir == tmp_path / "results" / "rel_run"
     assert read_metadata(paths)["dataset"]["dir"] == "data"
+
+
+def test_env_file_sets_only_missing_variables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The .env file fills in variables the environment lacks; a variable already set in the shell wins."""
+    module = load_script()
+    for name in ("NEP_TEST_FROM_FILE", "NEP_TEST_FROM_SHELL"):
+        monkeypatch.setenv(name, "")   # registers the variable so monkeypatch removes it after the test
+    monkeypatch.delenv("NEP_TEST_FROM_FILE")
+    monkeypatch.setenv("NEP_TEST_FROM_SHELL", "shell")
+    env_file = tmp_path / ".env"
+    env_file.write_text('# credentials\nNEP_TEST_FROM_FILE="file value"\nNEP_TEST_FROM_SHELL=file\n', encoding="utf-8")
+    assert module.load_env_file(env_file) == ["NEP_TEST_FROM_FILE"]
+    assert os.environ["NEP_TEST_FROM_FILE"] == "file value" and os.environ["NEP_TEST_FROM_SHELL"] == "shell"
+    assert module.load_env_file(tmp_path / "missing.env") == []
+    assert module.ENV_FILE == REPO_DIR / ".env" and module.API_STAGES == {"annotate", "synthesize"}

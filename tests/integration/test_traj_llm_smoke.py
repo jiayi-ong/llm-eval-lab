@@ -2,7 +2,7 @@
 
 Run it only with the research owner's approval:
 
-    NEP_LLM_SMOKE=1 uv run pytest tests/integration/test_traj_llm_smoke.py -v -s
+    NEP_LLM_SMOKE=1 uv run --env-file .env pytest tests/integration/test_traj_llm_smoke.py -v -s
 
 It uses the example config's model, effort and prompts, on two small
 synthetic trajectories, with a $2 cost cap.

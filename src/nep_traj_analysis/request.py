@@ -52,9 +52,26 @@ def build_params(spec: PromptSpec, user_text: str, llm: LlmConfig) -> dict:
     }
 
 
+class MissingCredentialsError(RuntimeError):
+    """No API key, auth token or saved profile was found."""
+
+
 def make_client(llm: LlmConfig) -> anthropic.Anthropic:
-    """Creates the client; the SDK itself retries 429, 5xx and connection errors sdk_max_retries times."""
-    return anthropic.Anthropic(max_retries=llm.sdk_max_retries, timeout=llm.timeout_s)
+    """Creates the client; the SDK itself retries 429, 5xx and connection errors sdk_max_retries times.
+
+    The SDK only reports missing credentials when the first request is built,
+    which would happen once per call inside the worker threads. Checking here
+    stops the stage before any call starts.
+
+    Raises:
+        MissingCredentialsError: If the SDK found no API key, auth token or profile.
+    """
+    client = anthropic.Anthropic(max_retries=llm.sdk_max_retries, timeout=llm.timeout_s)
+    if client.api_key is None and client.auth_token is None and client.credentials is None:
+        raise MissingCredentialsError(
+            "no Anthropic API credentials found: set ANTHROPIC_API_KEY in the environment or in the .env "
+            "file at the repository root (see llm-trajectory-analysis/README.md)")
+    return client
 
 
 def cost_usd(usage: dict, prices: Prices) -> float:
