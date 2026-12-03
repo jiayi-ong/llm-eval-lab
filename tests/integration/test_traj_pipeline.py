@@ -238,3 +238,17 @@ def test_synthesize_before_annotate_fails(cfg: TrajectoryAnalysisConfig) -> None
     run_prepare(cfg)
     with pytest.raises(FileNotFoundError, match="annotate"):
         run_synthesize(cfg, client=FakeClient(answer))
+
+
+def test_synthesize_with_no_ok_groups_makes_no_call(cfg: TrajectoryAnalysisConfig) -> None:
+    """Review focus 3: with no valid trajectory answer, the tables and report are written and nothing is paid for."""
+    paths = run_prepare(cfg)
+    fake = FakeClient(lambda p: final("refusal", ""))
+    run_annotate(cfg, client=fake)
+    run_synthesize(cfg, client=fake)
+    assert fake.calls == 3
+    results = load_run_results(paths.results_dir)
+    assert results["coverage"].set_index("stratum").loc["all", "n_refusal"] == 3
+    assert "unknown: no valid synthesis response (status not attempted)" in results["report"]
+    assert not (paths.raw_dir / "synthesis_responses.jsonl").exists()
+    assert read_metadata(paths)["stages"]["synthesize"]["status"] == "not attempted"

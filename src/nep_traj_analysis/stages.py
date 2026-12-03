@@ -327,7 +327,11 @@ def run_synthesize(config: TrajectoryAnalysisConfig, client: object = None) -> N
     synthesis_path = paths.raw_dir / "synthesis_responses.jsonl"
     previous = read_jsonl(synthesis_path)[0] if synthesis_path.exists() else []
     reusable = [r for r in previous if r["status"] in FINAL_STATUSES and r.get("input_sha256") == input_sha]
-    if reusable:
+    record: dict | None = None
+    if not ok:
+        # Nothing to interpret: the report's interpretation sections read "unknown" and no money is spent.
+        log.warning("synthesis: no trajectory has a valid answer; no synthesis call is made")
+    elif reusable:
         record = reusable[-1]
         log.info(f"synthesis: reusing the saved {record['status']} answer for the same input")
     else:
@@ -345,12 +349,13 @@ def run_synthesize(config: TrajectoryAnalysisConfig, client: object = None) -> N
 
     file_keys = dict(zip(groups.loc[groups["sampled"], "group_id"], groups.loc[groups["sampled"], "file_key"]))
     write_text(report_path, render_cross_report(metadata, stats, record, file_keys))
+    status = record["status"] if record else "not attempted"
     set_stage(paths, "synthesize", {
         "finished_utc": _now(),
-        "status": record["status"],
-        "reused_response": bool(reusable),
-        "cost_usd": record.get("cost_usd"),
+        "status": status,
+        "reused_response": record is not None and bool(reusable),
+        "cost_usd": record.get("cost_usd") if record else 0.0,
         "n_ok_groups": len(ok),
         "n_prompt_chars": len(user_text),
     })
-    log.info(f"synthesize done: status {record['status']}, report {report_path}")
+    log.info(f"synthesize done: status {status}, report {report_path}")
