@@ -58,6 +58,14 @@ def test_every_enum_defined_in_system(name: str) -> None:
     assert missing == []
 
 
+def test_reference_fields_have_patterns() -> None:
+    """Reference fields are constrained to the ID format, so a malformed ref cannot be generated."""
+    props = load_prompt("trajectory_v1").schema["properties"]
+    assert props["transitions"]["items"]["properties"]["evidence_refs"]["items"]["pattern"] == "^(S|T|O|C|P)[0-9]+$"
+    assert props["phases"]["items"]["properties"]["start_snapshot"]["pattern"] == "^S[0-9]+$"
+    assert props["quality_flags"]["items"]["properties"]["target_ref"]["pattern"] == "^((S|T|O|C|P)[0-9]+|group)$"
+
+
 def test_vocabularies_match_design() -> None:
     """The starter vocabularies are exactly those of design 6.6 and 6.7."""
     enums = schema_enums(load_prompt("trajectory_v1").schema)

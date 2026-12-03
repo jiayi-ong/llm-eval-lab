@@ -9,7 +9,8 @@
         "properties": {
           "context_id": {
             "type": "string",
-            "description": "C1, C2, ... in order of first appearance."
+            "description": "C1, C2, ... in order of first appearance.",
+            "pattern": "^C[0-9]+$"
           },
           "description": {
             "type": "string",
@@ -28,7 +29,8 @@
           "evidence_refs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "Evidence references such as S3, T4, O1, C1, P2."
           }
@@ -49,19 +51,23 @@
         "properties": {
           "phase_id": {
             "type": "string",
-            "description": "P1, P2, ... in order."
+            "description": "P1, P2, ... in order.",
+            "pattern": "^P[0-9]+$"
           },
           "context_id": {
             "type": "string",
-            "description": "The C<j> this phase works in."
+            "description": "The C<j> this phase works in.",
+            "pattern": "^C[0-9]+$"
           },
           "start_snapshot": {
             "type": "string",
-            "description": "First snapshot of the phase, such as S0."
+            "description": "First snapshot of the phase, such as S0.",
+            "pattern": "^S[0-9]+$"
           },
           "end_snapshot": {
             "type": "string",
-            "description": "Last snapshot of the phase, such as S4."
+            "description": "Last snapshot of the phase, such as S4.",
+            "pattern": "^S[0-9]+$"
           },
           "intent_summary": {
             "type": "string",
@@ -80,7 +86,8 @@
           "evidence_refs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "Evidence references such as S3, T4, O1, C1, P2."
           }
@@ -104,7 +111,8 @@
         "properties": {
           "transition_id": {
             "type": "string",
-            "description": "T1, T2, ...: exactly one entry per transition, in order."
+            "description": "T1, T2, ...: exactly one entry per transition, in order.",
+            "pattern": "^T[0-9]+$"
           },
           "rationale": {
             "type": "string",
@@ -150,7 +158,8 @@
           "evidence_refs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "Evidence references such as S3, T4, O1, C1, P2."
           },
@@ -203,11 +212,13 @@
         "properties": {
           "from_snapshot": {
             "type": "string",
-            "description": "The earlier snapshot, such as S2."
+            "description": "The earlier snapshot, such as S2.",
+            "pattern": "^S[0-9]+$"
           },
           "to_snapshot": {
             "type": "string",
-            "description": "The later, non-adjacent snapshot, such as S7."
+            "description": "The later, non-adjacent snapshot, such as S7.",
+            "pattern": "^S[0-9]+$"
           },
           "rationale": {
             "type": "string",
@@ -234,7 +245,8 @@
           "evidence_refs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "Evidence references such as S3, T4, O1, C1, P2."
           }
@@ -269,7 +281,8 @@
           },
           "scope": {
             "type": "string",
-            "description": "group, or the P<j> or C<j> this applies to."
+            "description": "group, or the P<j> or C<j> this applies to.",
+            "pattern": "^((S|T|O|C|P)[0-9]+|group)$"
           },
           "confidence": {
             "type": "string",
@@ -284,7 +297,8 @@
           "evidence_refs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "Evidence references such as S3, T4, O1, C1, P2."
           }
@@ -306,7 +320,8 @@
         "properties": {
           "outcome_id": {
             "type": "string",
-            "description": "The O<k> this entry is about: one entry per outcome variant."
+            "description": "The O<k> this entry is about: one entry per outcome variant.",
+            "pattern": "^O[0-9]+$"
           },
           "relation_description": {
             "type": "string",
@@ -337,7 +352,8 @@
           "evidence_refs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "Evidence references such as S3, T4, O1, C1, P2."
           }
@@ -359,7 +375,8 @@
         "properties": {
           "target_ref": {
             "type": "string",
-            "description": "The S<i>, T<i> or O<k> concerned, or group."
+            "description": "The S<i>, T<i> or O<k> concerned, or group.",
+            "pattern": "^((S|T|O|C|P)[0-9]+|group)$"
           },
           "rationale": {
             "type": "string",
@@ -419,7 +436,8 @@
           "targets": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^(S|T|O|C|P)[0-9]+$"
             },
             "description": "The S<i>, T<i>, C<j> or P<j> the action applies to."
           },

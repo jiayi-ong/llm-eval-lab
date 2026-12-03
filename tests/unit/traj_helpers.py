@@ -118,3 +118,35 @@ class FakeClient:
     @property
     def calls(self) -> int:
         return len(self.params)
+
+
+def fake_trajectory_response(n_snapshots: int, outcome_ids: list[str]) -> dict:
+    """A minimal valid trajectory_v1 answer: one context, one phase over everything, one refactor per transition.
+
+    Every list field has at least one entry, so every table gets rows.
+    """
+    last = f"S{n_snapshots - 1}"
+    return {
+        "contexts": [{"context_id": "C1", "description": "the function f", "confidence": "high",
+                      "evidence_refs": ["S0"]}],
+        "phases": [{"phase_id": "P1", "context_id": "C1", "start_snapshot": "S0", "end_snapshot": last,
+                    "intent_summary": "change f", "confidence": "medium", "evidence_refs": ["S0", last]}],
+        "transitions": [{"transition_id": f"T{i}", "rationale": "restructures f", "tags": ["refactor"],
+                         "boundary": "none", "confidence": "medium", "evidence_refs": [f"T{i}"],
+                         "alternative_explanation": "",
+                         "formatting_note": "spacing changed" if i == 1 else "",
+                         "formatting_aspects": ["spacing_within_lines"] if i == 1 else []}
+                        for i in range(1, n_snapshots)],
+        "links": [{"from_snapshot": "S0", "to_snapshot": last, "rationale": "returns to f", "kind": "recurrence",
+                   "confidence": "low", "evidence_refs": ["S0", last]}],
+        "group_behavior": [{"rationale": "one goal", "tag": "steady_progression", "scope": "group",
+                            "confidence": "medium", "evidence_refs": ["P1"]}],
+        "outcome_alignment": [{"outcome_id": o, "relation_description": "same as the last snapshot",
+                               "provisional_relation": "matches_final", "confidence": "high",
+                               "evidence_refs": [o, last]} for o in outcome_ids],
+        "quality_flags": [{"target_ref": "group", "rationale": "little context", "flag": "missing_context",
+                           "confidence": "low"}],
+        "recommendations": [{"action_description": "keep it and mark it", "provisional_action": "flag_only",
+                             "targets": ["P1"], "rationale": "nothing to remove", "confidence": "medium"}],
+        "uncertainties": ["whether all snapshots are one file"],
+    }
