@@ -1,5 +1,7 @@
-"""Shared builders for the trajectory-analysis tests: DECODE rows and Parquet files."""
+"""Shared builders for the trajectory-analysis tests: DECODE rows, Parquet files and a fake client."""
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pyarrow as pa
@@ -67,3 +69,52 @@ def ordered_frame(rows: list[dict]) -> pd.DataFrame:
     df["source_row"] = range(len(df))
     df, _ = add_parsed_columns(df)
     return order_rows(df, pd.Series(True, index=df.index))
+
+
+def final(stop_reason: str, text: str, input_tokens: int = 1000, output_tokens: int = 500) -> SimpleNamespace:
+    """Builds a fake final message with one text block."""
+    return SimpleNamespace(
+        content=[SimpleNamespace(type="text", text=text)],
+        stop_reason=stop_reason,
+        stop_details=None,
+        usage=SimpleNamespace(input_tokens=input_tokens, output_tokens=output_tokens,
+                              cache_creation_input_tokens=0, cache_read_input_tokens=0),
+    )
+
+
+class _FakeStream:
+    """Context manager returned by FakeClient.messages.stream."""
+
+    def __init__(self, client: "FakeClient", params: dict) -> None:
+        self.client, self.params = client, params
+
+    def __enter__(self) -> "_FakeStream":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def get_final_message(self) -> object:
+        if self.client.raises is not None:
+            raise self.client.raises
+        return self.client.responses(self.params)
+
+
+class FakeClient:
+    """Stands in for anthropic.Anthropic: messages.stream(**params) answers from a function or raises.
+
+    Every call's params are kept in `params`; `calls` is their number.
+    """
+
+    def __init__(self, responses: Callable[[dict], object] | None = None, raises: Exception | None = None) -> None:
+        self.responses, self.raises = responses, raises
+        self.params: list[dict] = []
+        self.messages = SimpleNamespace(stream=self._stream)
+
+    def _stream(self, **params: object) -> _FakeStream:
+        self.params.append(params)  # list.append is atomic under the GIL, so threads are safe here
+        return _FakeStream(self, params)
+
+    @property
+    def calls(self) -> int:
+        return len(self.params)

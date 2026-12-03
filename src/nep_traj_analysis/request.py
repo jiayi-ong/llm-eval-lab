@@ -1,0 +1,149 @@
+"""One Claude API call: parameters, streaming, status, usage and cost (design 6.8).
+
+This is the only module that imports anthropic, which is the optional `llm` extra.
+
+Deliberate choices:
+- No `thinking` field: Opus 5.5 always thinks adaptively and `effort` is the control.
+- No sampling parameters.
+- No server-side refusal `fallbacks`: they would silently relabel some
+  trajectories with a different model and confound the label set.
+- Streaming, because max_tokens is large; get_final_message() returns the whole answer.
+"""
+import json
+import time
+from datetime import datetime, timezone
+
+import anthropic
+
+from nep_traj_analysis.config import LlmConfig, Prices
+from nep_traj_analysis.prompts import PromptSpec
+
+STATUSES = ("ok", "invalid_output", "max_tokens", "refusal", "api_error")
+RECORD_KEYS = (
+    "status", "request_id", "started_utc", "finished_utc", "latency_s", "stop_reason", "stop_details",
+    "usage", "cost_usd", "raw_text", "parsed", "error_type", "error_message",
+)
+USAGE_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+# Status codes worth another attempt in a later session: timeouts, conflicts,
+# rate limits and server errors. Everything else (400, 401, 403, 404, ...) is a
+# defect in the config or code and stops the run.
+_RETRYABLE_STATUS = frozenset({408, 409, 429})
+
+
+def build_params(spec: PromptSpec, user_text: str, llm: LlmConfig) -> dict:
+    """Builds the request parameters for one call.
+
+    Args:
+        spec: The loaded prompt.
+        user_text: The rendered user message.
+        llm: The model settings.
+
+    Returns:
+        Exactly model, max_tokens, system, messages and output_config.
+    """
+    return {
+        "model": llm.model,
+        "max_tokens": llm.max_tokens,
+        "system": spec.system,
+        "messages": [{"role": "user", "content": user_text}],
+        "output_config": {"effort": llm.effort, "format": {"type": "json_schema", "schema": spec.schema}},
+    }
+
+
+def make_client(llm: LlmConfig) -> anthropic.Anthropic:
+    """Creates the client; the SDK itself retries 429, 5xx and connection errors sdk_max_retries times."""
+    return anthropic.Anthropic(max_retries=llm.sdk_max_retries, timeout=llm.timeout_s)
+
+
+def cost_usd(usage: dict, prices: Prices) -> float:
+    """Cost = (input x input price + output x output price + cache writes x write price
+    + cache reads x read price) / 1e6. Missing counts are 0.
+
+    Thinking tokens are billed as output and are already inside output_tokens.
+    """
+    def tokens(field: str) -> int:
+        return usage.get(field) or 0
+
+    return (
+        tokens("input_tokens") * prices.input
+        + tokens("output_tokens") * prices.output
+        + tokens("cache_creation_input_tokens") * prices.cache_write
+        + tokens("cache_read_input_tokens") * prices.cache_read
+    ) / 1e6
+
+
+def is_retryable(exc: anthropic.APIError) -> bool:
+    """True for connection errors (including timeouts) and status 408, 409, 429 or >= 500."""
+    if isinstance(exc, anthropic.APIConnectionError):
+        return True
+    if isinstance(exc, anthropic.APIStatusError):
+        return exc.status_code in _RETRYABLE_STATUS or exc.status_code >= 500
+    return False
+
+
+def _now() -> str:
+    """The current UTC time in ISO format."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+def call_model(client: object, params: dict, prices: Prices) -> dict:
+    """Makes one streamed call and returns its record.
+
+    Status rules: refusal and max_tokens follow the stop reason; end_turn is
+    ok when the text parses as a JSON object and invalid_output otherwise;
+    any other stop reason is invalid_output; a retryable API error is
+    api_error. Reference checks happen later, in the annotate stage.
+
+    Args:
+        client: An anthropic.Anthropic client, or a test fake with the same messages.stream.
+        params: Parameters from build_params.
+        prices: Prices per million tokens.
+
+    Returns:
+        A record with exactly RECORD_KEYS.
+
+    Raises:
+        anthropic.APIError: For non-retryable API errors, which stop the run.
+    """
+    record = dict.fromkeys(RECORD_KEYS)
+    record["started_utc"] = _now()
+    start = time.monotonic()
+    try:
+        with client.messages.stream(**params) as stream:
+            message = stream.get_final_message()
+    except anthropic.APIError as exc:
+        if not is_retryable(exc):
+            raise
+        record.update(
+            status="api_error", request_id=getattr(exc, "request_id", None),
+            usage=dict.fromkeys(USAGE_FIELDS, 0), cost_usd=0.0,
+            error_type=type(exc).__name__, error_message=str(exc),
+        )
+    else:
+        usage = {field: getattr(message.usage, field, None) for field in USAGE_FIELDS}
+        text = "".join(block.text for block in message.content if block.type == "text")
+        record.update(
+            request_id=getattr(message, "_request_id", None), stop_reason=message.stop_reason,
+            usage=usage, cost_usd=cost_usd(usage, prices), raw_text=text,
+        )
+        if message.stop_reason == "refusal":
+            details = message.stop_details
+            record.update(status="refusal", stop_details=details.model_dump() if details is not None else None)
+        elif message.stop_reason == "max_tokens":
+            record["status"] = "max_tokens"
+        elif message.stop_reason == "end_turn":
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError as exc:
+                record.update(status="invalid_output", error_message=f"JSON does not parse: {exc}")
+            else:
+                if isinstance(parsed, dict):
+                    record.update(status="ok", parsed=parsed)
+                else:
+                    record.update(status="invalid_output", error_message="top-level JSON is not an object")
+        else:
+            record.update(status="invalid_output", error_message=f"unexpected stop_reason {message.stop_reason}")
+    record["finished_utc"] = _now()
+    record["latency_s"] = round(time.monotonic() - start, 3)
+    return record

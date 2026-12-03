@@ -1,0 +1,92 @@
+"""Tests for request parameters, statuses, errors and cost (design 6.8)."""
+import anthropic
+import httpx2
+import pytest
+
+from nep_eval.provenance import REPO_DIR
+from nep_traj_analysis.config import Prices, load_analysis_config
+from nep_traj_analysis.prompts import load_prompt
+from nep_traj_analysis.request import RECORD_KEYS, build_params, call_model, cost_usd, is_retryable
+from traj_helpers import FakeClient, final
+
+EXAMPLE = REPO_DIR / "llm-trajectory-analysis" / "configs" / "example.yaml"
+
+PRICES = Prices(input=4.0, output=20.0, cache_write=5.0, cache_read=0.2)
+REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+
+def status_error(cls: type, status: int) -> Exception:
+    """Builds an SDK status error as the client would raise it."""
+    return cls("e", response=httpx2.Response(status, request=REQUEST), body=None)
+
+
+def test_build_params_has_no_forbidden_keys() -> None:
+    """Only model, max_tokens, system, messages and output_config are sent: no thinking, sampling or fallbacks."""
+    llm = load_analysis_config(EXAMPLE).llm
+    spec = load_prompt("trajectory_v1")
+    p = build_params(spec, "hi", llm)
+    assert set(p) == {"model", "max_tokens", "system", "messages", "output_config"}
+    assert p["output_config"] == {"effort": "high", "format": {"type": "json_schema", "schema": spec.schema}}
+    assert p["messages"] == [{"role": "user", "content": "hi"}] and p["system"] == spec.system
+    assert (p["model"], p["max_tokens"]) == ("claude-opus-5-5", 32000)
+
+
+def test_cost_formula() -> None:
+    """Cost = sum of tokens x price / 1e6 over the four usage fields; None counts as 0."""
+    usage = {"input_tokens": 1_000_000, "output_tokens": 500_000,
+             "cache_creation_input_tokens": None, "cache_read_input_tokens": 0}
+    assert cost_usd(usage, PRICES) == 4.0 + 10.0
+    usage = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 2_000_000,
+             "cache_read_input_tokens": 1_000_000}
+    assert cost_usd(usage, PRICES) == pytest.approx(10.0 + 0.2)
+
+
+@pytest.mark.parametrize("stop, text, status", [
+    ("end_turn", '{"a": 1}', "ok"),
+    ("end_turn", "{bad", "invalid_output"),
+    ("end_turn", "[1, 2]", "invalid_output"),
+    ("max_tokens", '{"a"', "max_tokens"),
+    ("refusal", "", "refusal"),
+    ("pause_turn", "", "invalid_output"),
+])
+def test_status_mapping(stop: str, text: str, status: str) -> None:
+    """The stop reason and the JSON decide the status; every record has the same keys."""
+    rec = call_model(FakeClient(lambda p: final(stop, text)), {"model": "m"}, PRICES)
+    assert rec["status"] == status and set(rec) == set(RECORD_KEYS)
+    assert rec["raw_text"] == text and rec["stop_reason"] == stop
+
+
+def test_ok_record_has_usage_cost_and_parsed() -> None:
+    """A good answer carries its parsed JSON, token usage and cost."""
+    rec = call_model(FakeClient(lambda p: final("end_turn", '{"a": 1}', 1_000_000, 100_000)), {}, PRICES)
+    assert rec["parsed"] == {"a": 1}
+    assert rec["usage"]["input_tokens"] == 1_000_000 and rec["cost_usd"] == pytest.approx(4.0 + 2.0)
+    assert rec["latency_s"] >= 0 and rec["error_type"] is None
+
+
+@pytest.mark.parametrize("exc", [
+    status_error(anthropic.RateLimitError, 429),
+    status_error(anthropic.InternalServerError, 500),
+    status_error(anthropic.InternalServerError, 529),
+    status_error(anthropic.ConflictError, 409),
+    anthropic.APITimeoutError(request=REQUEST),
+    anthropic.APIConnectionError(request=REQUEST),
+])
+def test_retryable_errors_become_api_error(exc: Exception) -> None:
+    """Errors that persist after the SDK's own retries are recorded, not raised."""
+    assert is_retryable(exc)
+    rec = call_model(FakeClient(raises=exc), {}, PRICES)
+    assert rec["status"] == "api_error" and rec["error_type"] == type(exc).__name__
+    assert rec["cost_usd"] == 0.0 and set(rec) == set(RECORD_KEYS)
+
+
+@pytest.mark.parametrize("cls, status", [
+    (anthropic.BadRequestError, 400), (anthropic.AuthenticationError, 401),
+    (anthropic.PermissionDeniedError, 403), (anthropic.NotFoundError, 404),
+])
+def test_config_errors_stop_the_run(cls: type, status: int) -> None:
+    """400, 401, 403 and 404 are defects in the config or code, so they are raised."""
+    exc = status_error(cls, status)
+    assert not is_retryable(exc)
+    with pytest.raises(cls):
+        call_model(FakeClient(raises=exc), {}, PRICES)
