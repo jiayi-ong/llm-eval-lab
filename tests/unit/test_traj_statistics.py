@@ -1,5 +1,8 @@
 """Tests for the cross-trajectory statistics (design 6.10, step 1). Expected values are derived by hand."""
 import math
+import os
+import subprocess
+import sys
 
 import pandas as pd
 import pytest
@@ -198,6 +201,42 @@ def test_outcome_relations_with_no_entry() -> None:
     assert o.loc["matches_final", "weighted_share"] == pytest.approx(2 / 5)
     assert o.loc["no_entry", "weighted_share"] == pytest.approx(2 / 5)
     assert o.loc["other", "weighted_share"] == pytest.approx(1 / 5)
+
+
+# Four strata with N eligible groups, of which k are answered, give weights N / k = 7/3, 11/6, 13/9 and 17/12;
+# every answered group has one outcome variant, labelled "diverges". Adding these weights in different orders
+# gives different last digits, which is how the bug was seen.
+HASH_SEED_SCRIPT = """
+import pandas as pd
+from nep_traj_analysis.statistics import outcome_relations
+
+groups, snapshots, annotations, ok = [], [], [], set()
+for h, (n, k) in enumerate([(7, 3), (11, 6), (13, 9), (17, 12)]):
+    for i in range(n):
+        g = f"s{h}g{i}"
+        groups.append({"group_id": g, "stratum": f"[{h},{h + 1})", "eligible": True})
+        if i < k:
+            ok.add(g)
+            snapshots.append({"group_id": g, "outcome_variant_id": "O1"})
+            annotations.append({"group_id": g, "tag_kind": "outcome_relation", "tag": "diverges", "target_ref": "O1"})
+table = outcome_relations(pd.DataFrame(annotations), pd.DataFrame(snapshots), pd.DataFrame(groups), ok)
+print(repr(table["weighted_share"].tolist()))
+"""
+
+
+def test_outcome_relations_does_not_depend_on_the_hash_seed() -> None:
+    """The same data gives the same weighted shares in every Python process.
+
+    Python randomizes string hashing per process (PYTHONHASHSEED), and with it
+    the iteration order of a set of (group, variant) pairs. A weighted sum
+    taken in set order then differed in its last digit between processes,
+    which changed the synthesis input and defeated the reuse of a saved
+    synthesis answer. Seeds 0 and 1 gave different sums before the fix.
+    """
+    outputs = {subprocess.run([sys.executable, "-c", HASH_SEED_SCRIPT], capture_output=True, text=True, check=True,
+                              env={**os.environ, "PYTHONHASHSEED": str(seed)}).stdout
+               for seed in range(4)}
+    assert len(outputs) == 1, outputs
 
 
 def test_recommendation_actions() -> None:

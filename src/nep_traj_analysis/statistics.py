@@ -23,6 +23,8 @@ formatting_aspects, recommendation_actions, uncertainty) describe the
 answered sample, unweighted. They are evidence about the labels, not
 population estimates; per-stratum rows are given where the design asks for them.
 """
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -272,9 +274,11 @@ def outcome_relations(annotations: pd.DataFrame, snapshots: pd.DataFrame, groups
     for tag, pairs in labelled.items():
         # n counts distinct outcome variants, so a variant listed twice with one relation counts once.
         pairs = pairs & all_variants
+        # pairs is a set, whose order changes with Python's per-process hash seed. math.fsum is exactly
+        # rounded, so the weighted sum (and the synthesis input built from it) does not depend on that order.
         records.append({"provisional_relation": tag, "n": len(pairs), "denominator": len(all_variants),
                         "share": _share(len(pairs), len(all_variants)),
-                        "weighted_share": _share(sum(w[g] for g, _ in pairs), weighted_denominator)})
+                        "weighted_share": _share(math.fsum(w[g] for g, _ in pairs), weighted_denominator)})
     return pd.DataFrame(records, columns=columns)
 
 
