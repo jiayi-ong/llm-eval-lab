@@ -8,7 +8,7 @@ This area runs the trajectory analysis of [`docs/llm-assisted-trajectory-analysi
 |---|---|
 | `configs/` | Run configs. `example.yaml` is the commented template. |
 | `scripts/run.py` | The only entry point. It runs one stage of one run. |
-| `notebooks/run_report.ipynb` | Report template. It reads only `results/<run_id>/`. |
+| `notebooks/run_report.ipynb` | Report template in 13 parts (see [The report notebook](#the-report-notebook)). It reads only `results/<run_id>/`. |
 | `results/<run_id>/` | Aggregate tables, run metadata and the cross-trajectory report, plus `boundary_points.csv`: one row of numeric features per labelled transition. These can be committed. |
 | `findings/<run_id>.md` | The researcher's interpretation of a run. |
 | `../src/nep_traj_analysis/` | The package: decoding, validation, sampling, measures, prompts, requests, statistics, discrimination tests and stages. |
@@ -70,11 +70,36 @@ Prompts live in `src/nep_traj_analysis/prompts/<name>/`. Every answer is checked
 
 **Never edit a released prompt folder.** To change a prompt, copy the folder to a new name, such as `trajectory_v2`, edit the copy, and point a new run's config at it. Each run records the hash of each prompt, and `annotate` and `synthesize` refuse to continue if a prompt changed after `prepare`.
 
+## The report notebook
+
+`notebooks/run_report.ipynb` has 13 parts:
+
+1. Run overview: the config, the data and the cost.
+2. Data validation: how often each rule fires, and out of what.
+3. Coverage: dropped, sampled and answered trajectories per stratum.
+4. Segment sizes: phases per trajectory and snapshots per phase.
+5. Transition tags: how often each behavior tag is assigned.
+6. Boundaries: each code-computed feature by the model's boundary label, with tests.
+7. Features in pairs: a scatter matrix of every pair of features, and tests of whether a pair separates boundaries better than either feature alone.
+8. Formatting normalization: the candidate rules against the model's formatting labels.
+9. Outcome relations.
+10. Recommendation actions.
+11. Uncertainty and failures.
+12. Synthesis narrative: the model's interpretation, not a measurement.
+13. Cost and latency.
+
+**How parts 6 and 7 test separation.** Both compare the boundary transitions (`phase_boundary` or `context_switch`) with the `none` transitions, using `boundary_points.csv`.
+- Separation is measured by the AUC: the chance that a random boundary transition has a larger value than a random `none` transition. In part 7 the value is the score of a model that combines the pair.
+- Transitions of one trajectory are not independent. The 95% intervals therefore come from a trajectory bootstrap (`nep_eval.analysis.bootstrap`), which resamples whole trajectories `N_BOOT` times from the seed `SEED`; both are set in the notebook's first cell.
+- Mann-Whitney p-values (part 6) and likelihood-ratio p-values (part 7) are also shown, with Holm adjustment. They assume independent transitions, so here they are too small.
+- Part 7 combines each pair in a logistic regression and scores it leave-one-trajectory-out, so a two-feature model is not favored just because it fits its own data.
+- The tests describe the answered sample, unweighted. With few trajectories (21 in run_0001), the intervals are wide.
+
 ## What may be committed
 
 - `results/<run_id>/`: aggregate tables, run metadata and the cross-trajectory report. A check at write time refuses any table with code, model rationales or row-level IDs. **Review `cross_trajectory_report.md` before committing it.** It contains model prose: the prompt forbids quoting code, but nothing guarantees that.
 - `results/<run_id>/boundary_points.csv` is the one per-transition table. It holds only the group ID, the model's boundary label and the numeric features of each labelled transition: no transition ID, no code and no prose. The same write-time check applies. It is never sent to the synthesis model and does not appear in the report.
-- `notebooks/<run_id>_report.ipynb`: an executed copy of the report template. Its outputs are aggregate-only, because it reads only the results folder.
+- `notebooks/<run_id>_report.ipynb`: an executed copy of the report template. It reads only the results folder, so its outputs are aggregates, plus the part 7 scatter plots of `boundary_points.csv`.
 - `findings/<run_id>.md`: the researcher's interpretation.
 
 Never commit the raw folder, data, credentials or the per-trajectory reports, which contain code-derived prose. A scratch run's results folder can simply be deleted.
